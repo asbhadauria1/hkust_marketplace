@@ -1,0 +1,469 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ListingService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">ListingService.java</span></div><h1>ListingService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.utils.AppConfig;
+import com.hkust.marketplace.utils.Format;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.stream.Stream;
+
+/**
+ * Listings: the seller's My Listings (Tasks 2.3, 2.4), the buyer's marketplace (Tasks 1.3, 1.4)
+ * and the Admin's review and moderation (Tasks 3.2, 3.7).
+ */
+public final class ListingService {
+    private final Services s;
+
+<span class="fc" id="L21">    ListingService(Services s) { this.s = s; }</span>
+
+    /** Sort orders of the Browse Marketplace screen (UC-B03 SORT). */
+<span class="fc" id="L24">    public enum Sort implements Labelled {</span>
+<span class="fc" id="L25">        NEWEST(&quot;Newest first&quot;), PRICE_LOW_HIGH(&quot;Price: low to high&quot;), PRICE_HIGH_LOW(&quot;Price: high to low&quot;);</span>
+
+        private final String label;
+
+<span class="fc" id="L29">        Sort(String label) { this.label = label; }</span>
+
+<span class="nc" id="L31">        @Override public String label() { return label; }</span>
+    }
+
+    /** Browse criteria; null fields mean &quot;any&quot;. */
+<span class="fc" id="L35">    public record BrowseQuery(String keyword, Category category, ListingType type, BigDecimal minPrice,</span>
+                              BigDecimal maxPrice, ItemCondition condition, Sort sort) {
+<span class="fc" id="L37">        public static BrowseQuery all() { return new BrowseQuery(null, null, null, null, null, null, Sort.NEWEST); }</span>
+    }
+
+    // ================================================================ validation (UC-S09)
+
+    /** Every problem with a draft; empty when valid. Screens may call this to highlight fields. */
+    public static List&lt;String&gt; validate(ListingDraft d) {
+<span class="fc" id="L44">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        if (d.type() == null) errors.add(&quot;Listing type is required.&quot;);</span>
+<span class="fc" id="L46">        Validate.required(errors, d.title(), &quot;Item name&quot;, AppConfig.TITLE_MAX);</span>
+<span class="fc" id="L47">        Validate.required(errors, d.description(), &quot;Description&quot;, AppConfig.DESCRIPTION_MAX);</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">        if (d.category() == null) errors.add(&quot;Category is required.&quot;);</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">        if (d.condition() == null) errors.add(&quot;Condition is required.&quot;);</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        if (d.meetupLocation() == null) errors.add(&quot;Meet-up location is required.&quot;);</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        if (d.type() == ListingType.SELL) Validate.price(errors, d.price(), &quot;Price&quot;);</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">        if (d.type() == ListingType.LEND) {</span>
+<span class="fc" id="L53">            Duration dur = d.lendingDuration();</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">            if (dur == null) errors.add(&quot;Lending duration is required.&quot;);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">            else if (dur.compareTo(AppConfig.MIN_BORROW) &lt; 0)</span>
+<span class="fc" id="L56">                errors.add(&quot;Lending duration must be at least &quot; + Format.duration(AppConfig.MIN_BORROW) + &quot;.&quot;);</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">            else if (dur.compareTo(AppConfig.MAX_LENDING) &gt; 0)</span>
+<span class="fc" id="L58">                errors.add(&quot;Lending duration cannot exceed &quot; + Format.duration(AppConfig.MAX_LENDING) + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L60">        PhotoStorage.validate(errors, d.photos());</span>
+<span class="fc" id="L61">        return errors;</span>
+    }
+
+    private void apply(Listing l, ListingDraft d) {
+        // Photos first: if copying them fails, the listing has not been changed at all.
+<span class="fc" id="L66">        List&lt;Photo&gt; photos = PhotoStorage.store(s.photoDir(), l.getId(), d.photos());</span>
+<span class="fc" id="L67">        l.setListingType(d.type());</span>
+<span class="fc" id="L68">        l.setTitle(d.title().trim());</span>
+<span class="fc" id="L69">        l.setDescription(d.description().trim());</span>
+<span class="fc" id="L70">        l.setCategory(d.category());</span>
+<span class="fc" id="L71">        l.setCondition(d.condition());</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        l.setPrice(d.type() == ListingType.SELL ? d.price().setScale(2, java.math.RoundingMode.UNNECESSARY) : null);</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">        l.setLendingDuration(d.type() == ListingType.LEND ? d.lendingDuration() : null);</span>
+<span class="fc" id="L74">        l.setMeetupLocation(d.meetupLocation());</span>
+<span class="fc" id="L75">        l.setPhotos(photos);</span>
+<span class="fc" id="L76">    }</span>
+
+    // ================================================================ seller (Tasks 2.3, 2.4)
+
+    /** The seller's listings (not deleted), most recently submitted first. */
+    public List&lt;Listing&gt; myListings(Session seller) {
+<span class="fc" id="L82">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L83">            Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L84">            return s.store.listings().values().stream()</span>
+<span class="fc bfc" id="L85" title="All 4 branches covered.">                    .filter(l -&gt; l.getSellerUsername().equals(me.getUsername()) &amp;&amp; l.getStatus() != ListingStatus.DELETED)</span>
+<span class="fc" id="L86">                    .sorted(Comparator.comparing(Listing::getSubmittedAt).reversed())</span>
+<span class="fc" id="L87">                    .toList();</span>
+        });
+    }
+
+    /** Posts a new listing with status Pending Review and notifies the Admin. */
+    public Listing create(Session seller, ListingDraft draft) {
+<span class="fc" id="L93">        Validate.throwIfAny(validate(draft));</span>
+<span class="fc" id="L94">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L95">            Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L96">            Listing l = new Listing(s.store.nextId(&quot;L&quot;), me.getUsername());</span>
+<span class="fc" id="L97">            apply(l, draft);</span>
+<span class="fc" id="L98">            l.setStatus(ListingStatus.PENDING_REVIEW);</span>
+<span class="fc" id="L99">            l.setSubmittedAt(s.now());</span>
+<span class="fc" id="L100">            s.store.listings().put(l.getId(), l);</span>
+<span class="fc" id="L101">            s.notifications().sendToAdmins(NotificationCategory.LISTING, &quot;New listing awaiting review&quot;,</span>
+<span class="fc" id="L102">                    me.getFullName() + &quot; submitted \&quot;&quot; + l.getTitle() + &quot;\&quot; for review.&quot;, RelatedType.LISTING, l.getId());</span>
+<span class="fc" id="L103">            return l;</span>
+        });
+    }
+
+    /** Number of open requests that modifying or deleting the listing would cancel (for the confirm dialog). */
+    public int openRequestCount(Session seller, String listingId) {
+<span class="fc" id="L109">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L110">            Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L111">            s.guard.requireOwnListing(me, listingId);</span>
+<span class="fc" id="L112">            return (int) s.requests().openRequests(listingId).count();</span>
+        });
+    }
+
+    /**
+     * Modifies a listing: it goes back to Pending Review, open requests are cancelled and their
+     * buyers notified. Refused for Reserved / Lent / Sold / Given listings.
+     */
+    public Listing update(Session seller, String listingId, ListingDraft draft) {
+<span class="fc" id="L121">        Validate.throwIfAny(validate(draft));</span>
+<span class="fc" id="L122">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L123">            Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L124">            Listing l = s.guard.requireOwnListing(me, listingId);</span>
+<span class="fc" id="L125">            requireEditable(l);</span>
+<span class="fc" id="L126">            s.requests().cancelOpenRequests(l, &quot;the seller modified the listing&quot;);</span>
+<span class="fc" id="L127">            apply(l, draft);</span>
+<span class="fc" id="L128">            l.setStatus(ListingStatus.PENDING_REVIEW);</span>
+<span class="fc" id="L129">            l.setSubmittedAt(s.now());</span>
+<span class="fc" id="L130">            l.setPostedAt(null);</span>
+<span class="fc" id="L131">            l.setRejectionReason(null);</span>
+<span class="fc" id="L132">            s.notifications().sendToAdmins(NotificationCategory.LISTING, &quot;Modified listing awaiting review&quot;,</span>
+<span class="fc" id="L133">                    me.getFullName() + &quot; modified \&quot;&quot; + l.getTitle() + &quot;\&quot;; it needs to be reviewed again.&quot;,</span>
+<span class="fc" id="L134">                    RelatedType.LISTING, l.getId());</span>
+<span class="fc" id="L135">            return l;</span>
+        });
+    }
+
+    /**
+     * Soft-deletes a listing (kept for deal and chat history); open requests are cancelled and
+     * open reports on it resolved, since it is no longer on the marketplace.
+     */
+    public void delete(Session seller, String listingId) {
+<span class="fc" id="L144">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L145">            Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L146">            Listing l = s.guard.requireOwnListing(me, listingId);</span>
+<span class="fc" id="L147">            requireEditable(l);</span>
+<span class="fc" id="L148">            s.requests().cancelOpenRequests(l, &quot;the seller deleted the listing&quot;);</span>
+<span class="fc" id="L149">            l.setStatus(ListingStatus.DELETED);</span>
+<span class="fc" id="L150">            s.reports().resolveAll(l.getId());</span>
+<span class="fc" id="L151">        });</span>
+<span class="fc" id="L152">    }</span>
+
+    private static void requireEditable(Listing l) {
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        if (l.getStatus().isLocked()) {</span>
+<span class="fc" id="L156">            throw new ServiceException(&quot;This listing is &quot; + l.getStatus().label().toLowerCase()</span>
+                    + &quot;; a listing with an accepted or completed deal cannot be modified or deleted.&quot;);
+        }
+<span class="fc" id="L159">    }</span>
+
+    // ================================================================ any user
+
+    /**
+     * One listing for its detail page. Buyers see live listings of active sellers and any
+     * listing they have a request or deal on; sellers see their own; the Admin sees all.
+     */
+    public Listing get(Session session, String listingId) {
+<span class="fc" id="L168">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L169">            User me = s.guard.require(session);</span>
+<span class="fc" id="L170">            Listing l = s.store.listings().get(listingId);</span>
+<span class="fc bfc" id="L171" title="All 4 branches covered.">            if (l == null || !canSee(me, l)) throw new ServiceException(&quot;This listing is no longer available.&quot;);</span>
+<span class="fc" id="L172">            return l;</span>
+        });
+    }
+
+    private boolean canSee(User me, Listing l) {
+<span class="fc bfc" id="L177" title="All 3 branches covered.">        return switch (me.getRole()) {</span>
+<span class="fc" id="L178">            case ADMIN -&gt; true;</span>
+<span class="fc" id="L179">            case SELLER -&gt; l.getSellerUsername().equals(me.getUsername());</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">            case BUYER -&gt; isOnMarketplace(l)</span>
+<span class="pc bpc" id="L181" title="1 of 4 branches missed.">                    || s.store.requests().values().stream().anyMatch(r -&gt; r.getListingId().equals(l.getId())</span>
+<span class="pc bpc" id="L182" title="1 of 2 branches missed.">                    &amp;&amp; r.getBuyerUsername().equals(me.getUsername()));</span>
+        };
+    }
+
+    /** A listing's title, for showing reviews and deals (listings are never hard-deleted). */
+    public String title(String listingId) {
+<span class="fc" id="L188">        return s.store.read(() -&gt; Optional.ofNullable(s.store.listings().get(listingId)).map(Listing::getTitle).orElse(&quot;—&quot;));</span>
+    }
+
+    /**
+     * A buyer opening a listing's detail page counts one view (technical requirement; UC-B04 step 4;
+     * the seller's statistics in Task 2.8). Only a listing the buyer may open counts, so reaching a
+     * listing that is pending, removed or hidden changes nothing. Sellers and the Admin looking at a
+     * listing are not buyers' views and cannot call this.
+     */
+    public void recordView(Session buyer, String listingId) {
+<span class="fc" id="L198">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L199">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L200">            Listing l = s.store.listings().get(listingId);</span>
+<span class="fc bfc" id="L201" title="All 4 branches covered.">            if (l != null &amp;&amp; canSee(me, l)) l.incrementViewCount();</span>
+<span class="fc" id="L202">        });</span>
+<span class="fc" id="L203">    }</span>
+
+    /**
+     * Availability text for a listing: Available, Claim Pending, Reserved, Lent until ..., etc. A
+     * live listing whose seller is not active is hidden from buyers, so the Admin sees it as such.
+     */
+    public String availability(Listing l) {
+<span class="fc bfc" id="L210" title="All 3 branches covered.">        return s.store.read(() -&gt; switch (l.getStatus()) {</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">            case LIVE -&gt; !sellerActive(l) ? &quot;Hidden: seller inactive&quot;</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">                    : s.requests().hasPendingClaim(l.getId()) ? &quot;Claim Pending&quot; : &quot;Available&quot;;</span>
+<span class="fc" id="L213">            case LENT -&gt; s.store.deals().values().stream()</span>
+<span class="pc bpc" id="L214" title="1 of 4 branches missed.">                    .filter(d -&gt; d.getListingId().equals(l.getId()) &amp;&amp; d.getStatus() == DealStatus.IN_PROGRESS)</span>
+<span class="fc" id="L215">                    .findFirst().map(d -&gt; &quot;Lent until &quot; + Format.dateTimeSeconds(d.getDueDate())).orElse(&quot;Lent&quot;);</span>
+<span class="fc" id="L216">            default -&gt; l.getStatus().label();</span>
+        });
+    }
+
+    /** True if a buyer can currently make a request on the listing. */
+    public boolean isAvailable(Listing l) {
+<span class="pc bpc" id="L222" title="1 of 4 branches missed.">        return s.store.read(() -&gt; l.getStatus() == ListingStatus.LIVE &amp;&amp; sellerActive(l)</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">                &amp;&amp; !s.requests().hasPendingClaim(l.getId()));</span>
+    }
+
+    // ================================================================ buyer (Task 1.3)
+
+    /** Live marketplace listings matching the query (Live, Reserved or Lent; active sellers only). */
+    public List&lt;Listing&gt; browse(Session buyer, BrowseQuery q) {
+        // UC-B03 A3: Invalid Price Range
+<span class="pc bpc" id="L231" title="1 of 8 branches missed.">        if (q.minPrice() != null &amp;&amp; q.minPrice().signum() &lt; 0 || q.maxPrice() != null &amp;&amp; q.maxPrice().signum() &lt; 0) {</span>
+<span class="fc" id="L232">            throw new ValidationException(&quot;The price range is invalid: prices cannot be negative.&quot;);</span>
+        }
+<span class="fc bfc" id="L234" title="All 6 branches covered.">        if (q.minPrice() != null &amp;&amp; q.maxPrice() != null &amp;&amp; q.minPrice().compareTo(q.maxPrice()) &gt; 0) {</span>
+<span class="fc" id="L235">            throw new ValidationException(&quot;The price range is invalid: the minimum price is greater than the maximum price.&quot;);</span>
+        }
+<span class="fc" id="L237">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L238">            s.guard.requireBuyer(buyer);</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">            String kw = q.keyword() == null ? &quot;&quot; : q.keyword().trim().toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L240" title="1 of 4 branches missed.">            boolean priceFilter = q.minPrice() != null || q.maxPrice() != null;</span>
+<span class="fc" id="L241">            Stream&lt;Listing&gt; st = s.store.listings().values().stream()</span>
+<span class="fc" id="L242">                    .filter(this::isOnMarketplace)</span>
+<span class="fc bfc" id="L243" title="All 4 branches covered.">                    .filter(l -&gt; kw.isEmpty() || l.getTitle().toLowerCase(Locale.ROOT).contains(kw)</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">                            || l.getDescription().toLowerCase(Locale.ROOT).contains(kw))</span>
+<span class="pc bpc" id="L245" title="1 of 4 branches missed.">                    .filter(l -&gt; q.category() == null || l.getCategory() == q.category())</span>
+<span class="fc bfc" id="L246" title="All 4 branches covered.">                    .filter(l -&gt; q.type() == null || l.getListingType() == q.type())</span>
+<span class="fc bfc" id="L247" title="All 4 branches covered.">                    .filter(l -&gt; q.condition() == null || l.getCondition() == q.condition())</span>
+<span class="fc bfc" id="L248" title="All 4 branches covered.">                    .filter(l -&gt; !priceFilter || l.getPrice() != null</span>
+<span class="pc bpc" id="L249" title="2 of 4 branches missed.">                            &amp;&amp; (q.minPrice() == null || l.getPrice().compareTo(q.minPrice()) &gt;= 0)</span>
+<span class="fc bfc" id="L250" title="All 4 branches covered.">                            &amp;&amp; (q.maxPrice() == null || l.getPrice().compareTo(q.maxPrice()) &lt;= 0));</span>
+<span class="fc" id="L251">            Comparator&lt;Listing&gt; newest = Comparator.comparing(Listing::getPostedAt).reversed();</span>
+<span class="fc" id="L252">            Comparator&lt;Listing&gt; byPrice = Comparator.comparing(Listing::getPrice,</span>
+<span class="fc" id="L253">                    Comparator.nullsLast(Comparator.naturalOrder()));</span>
+<span class="fc bfc" id="L254" title="All 5 branches covered.">            Comparator&lt;Listing&gt; order = switch (q.sort() == null ? Sort.NEWEST : q.sort()) {</span>
+<span class="fc" id="L255">                case NEWEST -&gt; newest;</span>
+<span class="fc" id="L256">                case PRICE_LOW_HIGH -&gt; byPrice;</span>
+<span class="fc" id="L257">                case PRICE_HIGH_LOW -&gt; Comparator.comparing(Listing::getPrice,</span>
+<span class="fc" id="L258">                        Comparator.nullsLast(Comparator.&lt;BigDecimal&gt;reverseOrder()));</span>
+            };
+<span class="fc" id="L260">            return st.sorted(order).toList();</span>
+        });
+    }
+
+    /** A seller's listings on the marketplace (live, reserved or lent), newest first: their public profile. */
+    public List&lt;Listing&gt; sellerListings(Session buyer, String sellerUsername) {
+<span class="fc" id="L266">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L267">            s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L268">            return s.store.listings().values().stream()</span>
+<span class="fc bfc" id="L269" title="All 4 branches covered.">                    .filter(l -&gt; l.getSellerUsername().equals(sellerUsername) &amp;&amp; isOnMarketplace(l))</span>
+<span class="fc" id="L270">                    .sorted(Comparator.comparing(Listing::getPostedAt).reversed())</span>
+<span class="fc" id="L271">                    .toList();</span>
+        });
+    }
+
+    /** Live, Reserved or Lent, posted, and its seller is active: what buyers see on the marketplace. */
+    private boolean isOnMarketplace(Listing l) {
+<span class="fc" id="L277">        ListingStatus st = l.getStatus();</span>
+<span class="pc bpc" id="L278" title="2 of 6 branches missed.">        return (st == ListingStatus.LIVE || st == ListingStatus.RESERVED || st == ListingStatus.LENT)</span>
+<span class="pc bpc" id="L279" title="1 of 4 branches missed.">                &amp;&amp; l.getPostedAt() != null &amp;&amp; sellerActive(l);</span>
+    }
+
+    boolean sellerActive(Listing l) {
+<span class="fc" id="L283">        return s.store.user(l.getSellerUsername()).map(User::isActive).orElse(false);</span>
+    }
+
+    // ================================================================ admin (Tasks 3.2, 3.7)
+
+    /** Listings awaiting review, oldest first. */
+    public List&lt;Listing&gt; pendingReview(Session admin) {
+<span class="fc" id="L290">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L291">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L292">            return s.store.listings().values().stream()</span>
+<span class="pc bpc" id="L293" title="1 of 2 branches missed.">                    .filter(l -&gt; l.getStatus() == ListingStatus.PENDING_REVIEW)</span>
+<span class="fc" id="L294">                    .sorted(Comparator.comparing(Listing::getSubmittedAt)).toList();</span>
+        });
+    }
+
+    /** Every listing, any status (deleted ones included, for oversight), newest first. */
+    public List&lt;Listing&gt; allListings(Session admin) {
+<span class="nc" id="L300">        return searchAll(admin, AdminListingQuery.all());</span>
+    }
+
+    /** Manage All Listings filters (Task 3.7); null or blank fields mean &quot;any&quot;. */
+<span class="fc" id="L304">    public record AdminListingQuery(String keyword, ListingStatus status, ListingType type, boolean reportedOnly) {</span>
+<span class="fc" id="L305">        public static AdminListingQuery all() { return new AdminListingQuery(null, null, null, false); }</span>
+    }
+
+    /**
+     * Every listing matching the filters, whatever its status, most recently submitted first. The
+     * keyword is matched against the title, the description and the seller's username and name;
+     * reportedOnly keeps the listings with at least one open report.
+     */
+    public List&lt;Listing&gt; searchAll(Session admin, AdminListingQuery q) {
+<span class="fc" id="L314">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L315">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L316">            String kw = Search.keyword(q.keyword());</span>
+<span class="fc" id="L317">            return s.store.listings().values().stream()</span>
+<span class="fc bfc" id="L318" title="All 4 branches covered.">                    .filter(l -&gt; q.status() == null || l.getStatus() == q.status())</span>
+<span class="fc bfc" id="L319" title="All 4 branches covered.">                    .filter(l -&gt; q.type() == null || l.getListingType() == q.type())</span>
+<span class="fc bfc" id="L320" title="All 4 branches covered.">                    .filter(l -&gt; !q.reportedOnly() || s.reports().openCount(l.getId()) &gt; 0)</span>
+<span class="fc bfc" id="L321" title="All 4 branches covered.">                    .filter(l -&gt; Search.contains(l.getTitle(), kw) || Search.contains(l.getDescription(), kw)</span>
+<span class="fc bfc" id="L322" title="All 2 branches covered.">                            || Search.user(s, l.getSellerUsername(), kw))</span>
+<span class="fc" id="L323">                    .sorted(Comparator.comparing(Listing::getSubmittedAt).reversed())</span>
+<span class="fc" id="L324">                    .toList();</span>
+        });
+    }
+
+    /** Open requests on any listing, for the Admin's confirmation dialogs and listing details. */
+    public int adminOpenRequestCount(Session admin, String listingId) {
+<span class="fc" id="L330">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L331">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L332">            return (int) s.requests().openRequests(listingId).count();</span>
+        });
+    }
+
+    public void approve(Session admin, String listingId) {
+<span class="fc" id="L337">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L338">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L339">            Listing l = pending(listingId);</span>
+<span class="fc" id="L340">            l.setStatus(ListingStatus.LIVE);</span>
+<span class="fc" id="L341">            l.setPostedAt(s.now());</span>
+<span class="fc" id="L342">            s.notifications().send(l.getSellerUsername(), NotificationCategory.LISTING, &quot;Listing approved&quot;,</span>
+<span class="fc" id="L343">                    &quot;\&quot;&quot; + l.getTitle() + &quot;\&quot; is now live on the marketplace.&quot;, RelatedType.LISTING, l.getId());</span>
+<span class="fc" id="L344">        });</span>
+<span class="fc" id="L345">    }</span>
+
+    public void reject(Session admin, String listingId, String reason) {
+<span class="fc" id="L348">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L349">        String why = Validate.required(errors, reason, &quot;A reason&quot;, AppConfig.REASON_MAX);</span>
+<span class="fc" id="L350">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L351">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L352">            Listing l = pending(listingId);</span>
+<span class="fc" id="L353">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L354">            l.setStatus(ListingStatus.REJECTED);</span>
+<span class="fc" id="L355">            l.setRejectionReason(why);</span>
+<span class="fc" id="L356">            s.notifications().send(l.getSellerUsername(), NotificationCategory.LISTING, &quot;Listing rejected&quot;,</span>
+<span class="fc" id="L357">                    &quot;\&quot;&quot; + l.getTitle() + &quot;\&quot; was rejected. Reason: &quot; + why, RelatedType.LISTING, l.getId());</span>
+<span class="fc" id="L358">        });</span>
+<span class="fc" id="L359">    }</span>
+
+    private Listing pending(String listingId) {
+<span class="fc" id="L362">        Listing l = s.store.listings().get(listingId);</span>
+<span class="pc bpc" id="L363" title="1 of 4 branches missed.">        if (l == null || l.getStatus() != ListingStatus.PENDING_REVIEW) {</span>
+<span class="fc" id="L364">            throw new ServiceException(&quot;This submission is no longer pending review.&quot;);</span>
+        }
+<span class="fc" id="L366">        return l;</span>
+    }
+
+    /** Why the Admin cannot remove the listing now, or empty if they can (remove checks it again). */
+    public Optional&lt;String&gt; removalRefusal(Session admin, String listingId) {
+<span class="fc" id="L371">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L372">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L373">            return removalRefusal(s.store.listings().get(listingId));</span>
+        });
+    }
+
+    /**
+     * A removed or deleted listing cannot be removed again, and a lent one only while its borrowing
+     * has not started: once it has, the buyer may have the item, which must come back first.
+     */
+    private Optional&lt;String&gt; removalRefusal(Listing l) {
+<span class="pc bpc" id="L382" title="1 of 6 branches missed.">        if (l == null || l.getStatus() == ListingStatus.REMOVED || l.getStatus() == ListingStatus.DELETED) {</span>
+<span class="fc" id="L383">            return Optional.of(&quot;This listing has already been removed.&quot;);</span>
+        }
+<span class="fc" id="L385">        LocalDateTime now = s.now();</span>
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        boolean lentOut = l.getStatus() == ListingStatus.LENT &amp;&amp; s.store.deals().values().stream()</span>
+<span class="pc bpc" id="L387" title="1 of 6 branches missed.">                .anyMatch(d -&gt; d.getListingId().equals(l.getId()) &amp;&amp; d.getStatus() == DealStatus.IN_PROGRESS</span>
+<span class="fc bfc" id="L388" title="All 2 branches covered.">                        &amp;&amp; !now.isBefore(d.getStartDate()));</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        return lentOut ? Optional.of(&quot;A lent listing can be removed only after the item has been returned.&quot;) : Optional.empty();</span>
+    }
+
+    /**
+     * Takes down a listing with a reason: status Removed, open requests and any deal in progress
+     * (Reserved, or a borrowing that has not started yet) cancelled; the seller and only the buyers
+     * with an open request or deal on it are notified.
+     */
+    public void remove(Session admin, String listingId, String reason) {
+<span class="fc" id="L398">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L399">        String why = Validate.required(errors, reason, &quot;A reason&quot;, AppConfig.REASON_MAX);</span>
+<span class="fc" id="L400">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L401">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L402">            Listing l = s.store.listings().get(listingId);</span>
+<span class="fc" id="L403">            removalRefusal(l).ifPresent(refusal -&gt; { throw new ServiceException(refusal); });</span>
+<span class="fc" id="L404">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L405">            s.requests().cancelOpenRequests(l, &quot;the listing was removed by the administrator&quot;);</span>
+<span class="fc" id="L406">            s.store.deals().values().stream()</span>
+<span class="pc bpc" id="L407" title="2 of 4 branches missed.">                    .filter(d -&gt; d.getListingId().equals(l.getId()) &amp;&amp; d.getStatus() == DealStatus.IN_PROGRESS)</span>
+<span class="fc" id="L408">                    .forEach(d -&gt; {</span>
+<span class="fc" id="L409">                        d.setStatus(DealStatus.CANCELLED);</span>
+<span class="fc" id="L410">                        d.setCompletedDate(s.now());</span>
+<span class="fc" id="L411">                        s.notifications().send(d.getBuyerUsername(), NotificationCategory.LISTING, &quot;Listing removed&quot;,</span>
+<span class="fc" id="L412">                                &quot;Your deal on \&quot;&quot; + l.getTitle() + &quot;\&quot; was cancelled because the administrator removed &quot;</span>
+<span class="fc" id="L413">                                        + &quot;the listing. Reason: &quot; + why, RelatedType.DEAL, d.getId());</span>
+<span class="fc" id="L414">                    });</span>
+<span class="fc" id="L415">            l.setStatus(ListingStatus.REMOVED);</span>
+<span class="fc" id="L416">            l.setRemovalReason(why);</span>
+<span class="fc" id="L417">            s.reports().resolveAll(l.getId());</span>
+<span class="fc" id="L418">            s.notifications().send(l.getSellerUsername(), NotificationCategory.LISTING, &quot;Listing removed&quot;,</span>
+<span class="fc" id="L419">                    &quot;The administrator removed \&quot;&quot; + l.getTitle() + &quot;\&quot;. Reason: &quot; + why, RelatedType.LISTING, l.getId());</span>
+<span class="fc" id="L420">        });</span>
+<span class="fc" id="L421">    }</span>
+
+    /** Admin adds a listing on behalf of an active seller; it goes live immediately. */
+    public Listing adminCreate(Session admin, String sellerUsername, ListingDraft draft) {
+<span class="fc" id="L425">        Validate.throwIfAny(validate(draft));</span>
+<span class="fc" id="L426">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L427">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L428">            User seller = s.store.user(sellerUsername).orElse(null);</span>
+<span class="fc bfc" id="L429" title="All 4 branches covered.">            if (!(seller instanceof Seller) || !seller.isActive()) {</span>
+<span class="fc" id="L430">                throw new ServiceException(&quot;A listing can only be added for an active seller.&quot;);</span>
+            }
+<span class="fc" id="L432">            Listing l = new Listing(s.store.nextId(&quot;L&quot;), seller.getUsername());</span>
+<span class="fc" id="L433">            apply(l, draft);</span>
+<span class="fc" id="L434">            l.setStatus(ListingStatus.LIVE);</span>
+<span class="fc" id="L435">            l.setSubmittedAt(s.now());</span>
+<span class="fc" id="L436">            l.setPostedAt(s.now());</span>
+<span class="fc" id="L437">            s.store.listings().put(l.getId(), l);</span>
+<span class="fc" id="L438">            s.notifications().send(seller.getUsername(), NotificationCategory.LISTING, &quot;Listing added by admin&quot;,</span>
+<span class="fc" id="L439">                    &quot;The administrator posted \&quot;&quot; + l.getTitle() + &quot;\&quot; on your behalf.&quot;, RelatedType.LISTING, l.getId());</span>
+<span class="fc" id="L440">            return l;</span>
+        });
+    }
+
+    /**
+     * Admin modifies any listing; its status is unchanged and the seller is notified. The type
+     * cannot change once the listing has had a deal (of any outcome, a returned borrowing
+     * included), so its history keeps matching it; changing it cancels the open requests.
+     */
+    public Listing adminUpdate(Session admin, String listingId, ListingDraft draft) {
+<span class="fc" id="L450">        Validate.throwIfAny(validate(draft));</span>
+<span class="fc" id="L451">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L452">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L453">            Listing l = s.store.listings().get(listingId);</span>
+<span class="pc bpc" id="L454" title="1 of 4 branches missed.">            if (l == null || l.getStatus() == ListingStatus.DELETED) throw new ServiceException(&quot;This listing no longer exists.&quot;);</span>
+<span class="fc bfc" id="L455" title="All 2 branches covered.">            boolean typeChanged = l.getListingType() != draft.type();</span>
+<span class="fc bfc" id="L456" title="All 4 branches covered.">            if (typeChanged &amp;&amp; s.store.deals().values().stream().anyMatch(d -&gt; d.getListingId().equals(l.getId()))) {</span>
+<span class="fc" id="L457">                throw new ServiceException(&quot;The listing type cannot be changed once a deal exists.&quot;);</span>
+            }
+<span class="fc bfc" id="L459" title="All 2 branches covered.">            if (typeChanged) {</span>
+<span class="fc" id="L460">                s.requests().cancelOpenRequests(l, &quot;the administrator changed the listing type&quot;);</span>
+            }
+<span class="fc" id="L462">            apply(l, draft);</span>
+<span class="fc" id="L463">            s.notifications().send(l.getSellerUsername(), NotificationCategory.LISTING, &quot;Listing modified by admin&quot;,</span>
+<span class="fc" id="L464">                    &quot;The administrator modified \&quot;&quot; + l.getTitle() + &quot;\&quot;.&quot;, RelatedType.LISTING, l.getId());</span>
+<span class="fc" id="L465">            return l;</span>
+        });
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

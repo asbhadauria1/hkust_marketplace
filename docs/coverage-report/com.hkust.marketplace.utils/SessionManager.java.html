@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SessionManager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.utils</a> &gt; <span class="el_source">SessionManager.java</span></div><h1>SessionManager.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.utils;
+
+import com.hkust.marketplace.models.User;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.services.Services;
+
+/**
+ * Holds the logged-in user's Session for the screens. Screens pass {@link #session()} to every
+ * service call; the services (not this class) enforce what the session may do.
+ */
+public final class SessionManager {
+    private static Session session;
+<span class="pc" id="L13">    private static Runnable refreshHandler = () -&gt; { };</span>
+
+    private SessionManager() { }
+
+    /** Remembers the new session. One this window held before is ended, so it can never be used again. */
+    public static void login(Session s) {
+<span class="pc bpc" id="L19" title="1 of 4 branches missed.">        if (session != null &amp;&amp; session != s) session.end();</span>
+<span class="fc" id="L20">        session = s;</span>
+<span class="fc" id="L21">    }</span>
+
+    /** Ends the session, so the services refuse it from now on, and forgets it. */
+    public static void logout() {
+<span class="fc bfc" id="L25" title="All 2 branches covered.">        if (session != null) session.end();</span>
+<span class="fc" id="L26">        session = null;</span>
+<span class="pc" id="L27">        refreshHandler = () -&gt; { };</span>
+<span class="fc" id="L28">    }</span>
+
+<span class="fc" id="L30">    public static Session session() { return session; }</span>
+
+<span class="fc bfc" id="L32" title="All 2 branches covered.">    public static boolean isLoggedIn() { return session != null; }</span>
+
+    /** The current account, freshly read from the store. */
+<span class="nc" id="L35">    public static User currentUser() { return Services.get().users().me(session); }</span>
+
+    /** The open dashboard registers how to refresh its current screen when data changes in the background. */
+<span class="fc bfc" id="L38" title="All 2 branches covered.">    public static void setRefreshHandler(Runnable handler) { refreshHandler = handler == null ? () -&gt; { } : handler; }</span>
+
+    /** Called on the JavaFX thread when the deadline timer changed something. */
+    public static void fireDataChanged() {
+<span class="fc bfc" id="L42" title="All 2 branches covered.">        if (session != null) refreshHandler.run();</span>
+<span class="fc" id="L43">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

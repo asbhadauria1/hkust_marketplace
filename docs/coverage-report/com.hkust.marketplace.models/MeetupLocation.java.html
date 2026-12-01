@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MeetupLocation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.models</a> &gt; <span class="el_source">MeetupLocation.java</span></div><h1>MeetupLocation.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.models;
+
+import java.util.Optional;
+
+/** Predefined HKUST meet-up locations shared by all three portals (Figure 2). */
+<span class="fc" id="L6">public enum MeetupLocation implements Labelled {</span>
+<span class="fc" id="L7">    ATRIUM(&quot;Atrium&quot;), LIBRARY(&quot;Library&quot;), LG7_CANTEEN(&quot;LG7 Canteen&quot;),</span>
+<span class="fc" id="L8">    ACADEMIC_CONCOURSE(&quot;Academic Concourse&quot;), NORTH_BUS_STATION(&quot;North Bus Station&quot;),</span>
+<span class="fc" id="L9">    SOUTH_BUS_STATION(&quot;South Bus Station&quot;), STUDENT_HALLS(&quot;Student Halls&quot;);</span>
+
+    private final String label;
+<span class="fc" id="L12">    MeetupLocation(String label) { this.label = label; }</span>
+<span class="nc" id="L13">    @Override public String label() { return label; }</span>
+
+    /**
+     * The meet-up point nearest to where a buyer lives, suggested on a listing's detail page
+     * (UC-B04): the student halls for a hall resident, the North Bus Station (the campus entrance)
+     * for someone living off campus; empty when no residence was given.
+     */
+    public static Optional&lt;MeetupLocation&gt; nearestTo(String residence) {
+<span class="pc bpc" id="L21" title="1 of 4 branches missed.">        if (residence == null || residence.isBlank()) return Optional.empty();</span>
+<span class="fc bfc" id="L22" title="All 2 branches covered.">        return Optional.of(ResidenceHalls.OFF_CAMPUS.equals(residence) ? NORTH_BUS_STATION : STUDENT_HALLS);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

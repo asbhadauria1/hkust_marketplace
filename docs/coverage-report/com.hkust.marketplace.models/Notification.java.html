@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Notification.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.models</a> &gt; <span class="el_source">Notification.java</span></div><h1>Notification.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.models;
+
+import java.time.LocalDateTime;
+
+/** A timestamped, categorised notification for one user, optionally pointing to a related item. */
+public class Notification {
+    private final String id;
+    private final String recipientUsername;
+    private final NotificationCategory category;
+    private final String title;
+    private final String message;
+    private final LocalDateTime createdAt;
+    private final RelatedType relatedType;
+    private final String relatedId;
+    private boolean read;
+
+    public Notification(String id, String recipientUsername, NotificationCategory category, String title,
+<span class="fc" id="L18">                        String message, LocalDateTime createdAt, RelatedType relatedType, String relatedId) {</span>
+<span class="fc" id="L19">        this.id = id;</span>
+<span class="fc" id="L20">        this.recipientUsername = recipientUsername;</span>
+<span class="fc" id="L21">        this.category = category;</span>
+<span class="fc" id="L22">        this.title = title;</span>
+<span class="fc" id="L23">        this.message = message;</span>
+<span class="fc" id="L24">        this.createdAt = createdAt;</span>
+<span class="fc" id="L25">        this.relatedType = relatedType;</span>
+<span class="fc" id="L26">        this.relatedId = relatedId;</span>
+<span class="fc" id="L27">    }</span>
+
+<span class="fc" id="L29">    public String getId() { return id; }</span>
+<span class="fc" id="L30">    public String getRecipientUsername() { return recipientUsername; }</span>
+<span class="fc" id="L31">    public NotificationCategory getCategory() { return category; }</span>
+<span class="fc" id="L32">    public String getTitle() { return title; }</span>
+<span class="fc" id="L33">    public String getMessage() { return message; }</span>
+<span class="fc" id="L34">    public LocalDateTime getCreatedAt() { return createdAt; }</span>
+<span class="fc" id="L35">    public RelatedType getRelatedType() { return relatedType; }</span>
+<span class="fc" id="L36">    public String getRelatedId() { return relatedId; }</span>
+<span class="fc" id="L37">    public boolean isRead() { return read; }</span>
+<span class="fc" id="L38">    public void setRead(boolean read) { this.read = read; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

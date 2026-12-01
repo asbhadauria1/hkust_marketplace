@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">AuthService.java</span></div><h1>AuthService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.PasswordHasher;
+import com.hkust.marketplace.security.PasswordPolicy;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.utils.AppConfig;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Registration (Tasks 1.1, 2.1) and role-checked login (Tasks 1.2, 2.2, 3.1). */
+public final class AuthService {
+    private final Services s;
+
+<span class="fc" id="L16">    AuthService(Services s) { this.s = s; }</span>
+
+    /**
+     * Registration form. residenceHall is used for buyers; bio and meetupLocations for sellers.
+     * Admins cannot register.
+     */
+<span class="fc" id="L22">    public record Registration(UserRole role, String username, String fullName, String password,</span>
+                               String confirmPassword, String residenceHall, String bio,
+                               List&lt;MeetupLocation&gt; meetupLocations) { }
+
+    /** Creates a buyer or seller account. Throws ValidationException listing every problem. */
+    public User register(Registration form) {
+<span class="fc bfc" id="L28" title="All 2 branches covered.">        if (form.role() == UserRole.ADMIN) throw new ServiceException(&quot;Admin accounts cannot be registered.&quot;);</span>
+<span class="fc" id="L29">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L30">        String username = Validate.username(errors, form.username());</span>
+<span class="fc" id="L31">        boolean usernameValid = errors.isEmpty();</span>
+<span class="fc" id="L32">        String fullName = Validate.required(errors, form.fullName(), &quot;Full name&quot;, AppConfig.FULL_NAME_MAX);</span>
+<span class="fc" id="L33">        String bio = Validate.optional(errors, form.bio(), &quot;Bio&quot;, AppConfig.BIO_MAX);</span>
+<span class="pc bpc" id="L34" title="1 of 2 branches missed.">        String password = form.password() == null ? &quot;&quot; : form.password();</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        if (password.isEmpty()) {</span>
+<span class="fc" id="L36">            errors.add(&quot;Password is required.&quot;);</span>
+        } else {
+<span class="fc" id="L38">            List&lt;String&gt; unmet = PasswordPolicy.unmetRules(password);</span>
+<span class="fc bfc" id="L39" title="All 2 branches covered.">            if (!unmet.isEmpty()) errors.add(&quot;Password is too weak. It needs &quot; + String.join(&quot;, &quot;, unmet) + &quot;.&quot;);</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">            else if (!password.equals(form.confirmPassword())) errors.add(&quot;Passwords do not match.&quot;);</span>
+        }
+<span class="fc bfc" id="L42" title="All 4 branches covered.">        if (form.residenceHall() != null &amp;&amp; !ResidenceHalls.ALL.contains(form.residenceHall())) {</span>
+<span class="fc" id="L43">            errors.add(&quot;Please choose a residence from the list.&quot;);</span>
+        }
+        // A taken username is reported together with every other problem (UC-B01/UC-S01 A1).
+<span class="fc bfc" id="L46" title="All 4 branches covered.">        if (usernameValid &amp;&amp; s.store.read(() -&gt; s.store.user(username).isPresent())) errors.add(taken(username));</span>
+<span class="fc" id="L47">        Validate.throwIfAny(errors);</span>
+<span class="fc" id="L48">        String hash = PasswordHasher.hash(password); // slow: outside the lock</span>
+<span class="fc" id="L49">        return s.store.write(() -&gt; {</span>
+            // Checked again under the lock, in case someone registered the name in the meantime.
+<span class="pc bpc" id="L51" title="1 of 2 branches missed.">            if (s.store.user(username).isPresent()) throw new ValidationException(taken(username));</span>
+            User user;
+<span class="fc bfc" id="L53" title="All 2 branches covered.">            if (form.role() == UserRole.BUYER) {</span>
+<span class="fc" id="L54">                Buyer b = new Buyer(username, fullName, hash, s.now());</span>
+<span class="fc" id="L55">                b.setResidenceHall(form.residenceHall());</span>
+<span class="fc" id="L56">                user = b;</span>
+<span class="fc" id="L57">            } else {</span>
+<span class="fc" id="L58">                Seller seller = new Seller(username, fullName, hash, s.now());</span>
+<span class="fc" id="L59">                seller.setBio(bio);</span>
+<span class="fc" id="L60">                seller.setPreferredMeetupLocations(form.meetupLocations());</span>
+<span class="fc" id="L61">                user = seller;</span>
+            }
+<span class="fc" id="L63">            s.store.users().put(username, user);</span>
+<span class="fc" id="L64">            s.notifications().sendToAdmins(NotificationCategory.ACCOUNT, &quot;New &quot; + form.role().label().toLowerCase() + &quot; registered&quot;,</span>
+<span class="fc" id="L65">                    fullName + &quot; (@&quot; + username + &quot;) registered as a &quot; + form.role().label().toLowerCase() + &quot;.&quot;,</span>
+                    RelatedType.USER, username);
+<span class="fc" id="L67">            return user;</span>
+        });
+    }
+
+    /**
+     * Logs in through the given portal and returns the new session, the only way to get one; it is
+     * accepted until {@link Session#end()} (logout). The same message is used for an unknown
+     * username and a wrong password; the wrong-portal message is shown only after the password is
+     * verified.
+     */
+    public Session login(String username, String password, UserRole portal) {
+<span class="pc bpc" id="L78" title="2 of 8 branches missed.">        if (username == null || username.isBlank() || password == null || password.isEmpty()) {</span>
+<span class="fc" id="L79">            throw new ServiceException(&quot;Please enter both your username and password.&quot;);</span>
+        }
+<span class="fc" id="L81">        User user = s.store.read(() -&gt; s.store.user(username.trim()).orElse(null));</span>
+<span class="fc bfc" id="L82" title="All 6 branches covered.">        if (user == null || user.isDeleted() || !PasswordHasher.verify(password, user.getPasswordHash())) {</span>
+<span class="fc" id="L83">            throw new ServiceException(&quot;Username or password is incorrect.&quot;);</span>
+        }
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (user.getRole() != portal) {</span>
+<span class="fc" id="L86">            throw new ServiceException(&quot;This is &quot; + withArticle(user.getRole().label().toLowerCase()) + &quot; account. &quot;</span>
+<span class="fc" id="L87">                    + &quot;Please use the &quot; + user.getRole().label() + &quot; login screen.&quot;);</span>
+        }
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        if (!user.isActive()) {</span>
+<span class="fc" id="L90">            throw new ServiceException(&quot;This account has been deactivated. Please contact the administrator.&quot;);</span>
+        }
+<span class="fc" id="L92">        return s.guard.issue(user);</span>
+    }
+
+    private static String taken(String username) {
+<span class="fc" id="L96">        return &quot;Username \&quot;&quot; + username + &quot;\&quot; is already taken.&quot;;</span>
+    }
+
+    /** &quot;a buyer&quot;, &quot;a seller&quot;, &quot;an admin&quot;. */
+    static String withArticle(String word) {
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        return (&quot;aeiou&quot;.indexOf(Character.toLowerCase(word.charAt(0))) &gt;= 0 ? &quot;an &quot; : &quot;a &quot;) + word;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

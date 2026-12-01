@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Search.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">Search.java</span></div><h1>Search.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Matching rules shared by the Admin's search and filter screens (Tasks 3.3, 3.5, 3.7, 3.8):
+ * keywords are trimmed and matched case-insensitively as substrings, a blank keyword matches
+ * everything, and a date range includes both of its end dates.
+ */
+final class Search {
+    private Search() { }
+
+    /** The keyword in lower case without surrounding spaces; &quot;&quot; when blank (= match everything). */
+    static String keyword(String raw) {
+<span class="fc bfc" id="L18" title="All 2 branches covered.">        return raw == null ? &quot;&quot; : raw.trim().toLowerCase(Locale.ROOT);</span>
+    }
+
+    /** True if {@code text} contains the (normalised) keyword, or the keyword is blank. */
+    static boolean contains(String text, String keyword) {
+<span class="pc bpc" id="L23" title="1 of 6 branches missed.">        return keyword.isEmpty() || text != null &amp;&amp; text.toLowerCase(Locale.ROOT).contains(keyword);</span>
+    }
+
+    /** True if the user's username or the name shown for them (&quot;Deleted user&quot; once deleted) contains the keyword. */
+    static boolean user(Services s, String username, String keyword) {
+<span class="fc bfc" id="L28" title="All 4 branches covered.">        return contains(username, keyword) || contains(s.users().displayName(username), keyword);</span>
+    }
+
+    /** Adds an error if both dates are set and the start date is after the end date (A2: Invalid Date Range). */
+    static void dateRange(List&lt;String&gt; errors, LocalDate from, LocalDate to) {
+<span class="fc bfc" id="L33" title="All 6 branches covered.">        if (from != null &amp;&amp; to != null &amp;&amp; from.isAfter(to)) {</span>
+<span class="fc" id="L34">            errors.add(&quot;The date range is invalid: the start date is after the end date.&quot;);</span>
+        }
+<span class="fc" id="L36">    }</span>
+
+    /** True if {@code t} falls on or between the dates; a missing end of the range is open. */
+    static boolean within(LocalDateTime t, LocalDate from, LocalDate to) {
+<span class="pc bpc" id="L40" title="1 of 4 branches missed.">        if (from == null &amp;&amp; to == null) return true;</span>
+<span class="pc bpc" id="L41" title="1 of 2 branches missed.">        if (t == null) return false;</span>
+<span class="fc" id="L42">        LocalDate day = t.toLocalDate();</span>
+<span class="pc bpc" id="L43" title="1 of 8 branches missed.">        return (from == null || !day.isBefore(from)) &amp;&amp; (to == null || !day.isAfter(to));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

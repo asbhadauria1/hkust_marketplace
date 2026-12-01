@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PhotoStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">PhotoStorage.java</span></div><h1>PhotoStorage.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.Photo;
+import com.hkust.marketplace.store.PrivateFiles;
+import com.hkust.marketplace.utils.AppConfig;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+/** Validates listing photos and copies them into {@code &lt;data folder&gt;/photos/&lt;listingId&gt;/}. */
+final class PhotoStorage {
+    private PhotoStorage() { }
+
+    static void validate(List&lt;String&gt; errors, List&lt;Path&gt; photos) {
+<span class="fc bfc" id="L25" title="All 2 branches covered.">        if (photos == null) return;</span>
+<span class="fc bfc" id="L26" title="All 2 branches covered.">        if (photos.size() &gt; AppConfig.MAX_PHOTOS) {</span>
+<span class="fc" id="L27">            errors.add(&quot;At most &quot; + AppConfig.MAX_PHOTOS + &quot; photos can be attached.&quot;);</span>
+        }
+<span class="fc bfc" id="L29" title="All 2 branches covered.">        for (Path p : photos) {</span>
+<span class="fc" id="L30">            String name = p.getFileName().toString().toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L31" title="1 of 6 branches missed.">            if (!(name.endsWith(&quot;.jpg&quot;) || name.endsWith(&quot;.jpeg&quot;) || name.endsWith(&quot;.png&quot;))) {</span>
+<span class="fc" id="L32">                errors.add(&quot;\&quot;&quot; + p.getFileName() + &quot;\&quot; is not a JPG or PNG image.&quot;);</span>
+<span class="fc bfc" id="L33" title="All 2 branches covered.">            } else if (!Files.isRegularFile(p)) {</span>
+<span class="fc" id="L34">                errors.add(&quot;Photo \&quot;&quot; + p.getFileName() + &quot;\&quot; could not be found.&quot;);</span>
+            } else {
+                try {
+<span class="fc bfc" id="L37" title="All 2 branches covered.">                    if (Files.size(p) &gt; AppConfig.MAX_PHOTO_BYTES) {</span>
+<span class="fc" id="L38">                        errors.add(&quot;\&quot;&quot; + p.getFileName() + &quot;\&quot; is larger than 5 MB.&quot;);</span>
+                    }
+<span class="nc" id="L40">                } catch (IOException e) {</span>
+<span class="nc" id="L41">                    errors.add(&quot;Photo \&quot;&quot; + p.getFileName() + &quot;\&quot; could not be read.&quot;);</span>
+<span class="fc" id="L42">                }</span>
+            }
+<span class="fc" id="L44">        }</span>
+<span class="fc" id="L45">    }</span>
+
+    /**
+     * Copies new photos into the listing's folder (photos already there are kept) in the given
+     * order. The folder and the copies are private to the account running the app (PrivateFiles).
+     */
+    static List&lt;Photo&gt; store(Path photoRoot, String listingId, List&lt;Path&gt; photos) {
+<span class="fc" id="L52">        List&lt;Photo&gt; stored = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">        if (photos == null) return stored;</span>
+<span class="fc" id="L54">        Path dir = photoRoot.resolve(listingId).toAbsolutePath().normalize();</span>
+        try {
+<span class="fc" id="L56">            PrivateFiles.createFolders(dir);</span>
+<span class="fc" id="L57">            int order = 1;</span>
+<span class="fc bfc" id="L58" title="All 2 branches covered.">            for (Path p : photos) {</span>
+<span class="fc" id="L59">                Path src = p.toAbsolutePath().normalize();</span>
+<span class="fc" id="L60">                Path target = src;</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">                if (!src.startsWith(dir)) {</span>
+<span class="fc" id="L62">                    String name = src.getFileName().toString();</span>
+<span class="fc" id="L63">                    String ext = name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT);</span>
+<span class="fc" id="L64">                    target = dir.resolve(&quot;photo-&quot; + UUID.randomUUID() + ext);</span>
+<span class="fc" id="L65">                    Files.copy(src, target, StandardCopyOption.REPLACE_EXISTING);</span>
+<span class="fc" id="L66">                    PrivateFiles.restrict(target);</span>
+                }
+<span class="fc" id="L68">                stored.add(new Photo(target.toString(), order++));</span>
+<span class="fc" id="L69">            }</span>
+<span class="fc" id="L70">        } catch (IOException e) {</span>
+<span class="fc" id="L71">            throw new ServiceException(&quot;The photos could not be saved, so no changes were made. (&quot; + e.getMessage() + &quot;)&quot;);</span>
+<span class="fc" id="L72">        }</span>
+<span class="fc" id="L73">        return stored;</span>
+    }
+
+    /**
+     * Deletes every stored photo and listing folder under {@code photoRoot}, keeping the folder
+     * itself (Clear all data, once no listing refers to them). A file that cannot be deleted is
+     * left where it is: no record refers to it, so the app never shows it.
+     */
+    static void deleteAll(Path photoRoot) {
+<span class="pc bpc" id="L82" title="2 of 4 branches missed.">        if (photoRoot == null || !Files.isDirectory(photoRoot, LinkOption.NOFOLLOW_LINKS)) return;</span>
+<span class="fc" id="L83">        try (Stream&lt;Path&gt; found = Files.walk(photoRoot)) {</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            for (Path p : found.sorted(Comparator.reverseOrder()).toList()) { // files before their folders</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">                if (p.equals(photoRoot)) continue;</span>
+                try {
+<span class="fc" id="L87">                    Files.deleteIfExists(p);</span>
+<span class="nc" id="L88">                } catch (IOException e) {</span>
+<span class="nc" id="L89">                    System.err.println(&quot;[PhotoStorage] Could not delete &quot; + p + &quot;: &quot; + e);</span>
+<span class="fc" id="L90">                }</span>
+<span class="fc" id="L91">            }</span>
+<span class="nc" id="L92">        } catch (IOException | UncheckedIOException e) {</span>
+<span class="nc" id="L93">            System.err.println(&quot;[PhotoStorage] Could not list the photos in &quot; + photoRoot + &quot;: &quot; + e);</span>
+<span class="fc" id="L94">        }</span>
+<span class="fc" id="L95">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

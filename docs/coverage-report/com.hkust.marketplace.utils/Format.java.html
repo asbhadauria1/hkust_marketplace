@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Format.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.utils</a> &gt; <span class="el_source">Format.java</span></div><h1>Format.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.utils;
+
+import com.hkust.marketplace.models.Listing;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalDouble;
+
+/** Shared display formatting so all portals show money, dates and durations the same way. */
+public final class Format {
+<span class="fc" id="L16">    public static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern(&quot;dd MMM yyyy&quot;);</span>
+<span class="fc" id="L17">    public static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern(&quot;dd MMM yyyy HH:mm&quot;);</span>
+<span class="fc" id="L18">    public static final DateTimeFormatter DATE_TIME_SECONDS = DateTimeFormatter.ofPattern(&quot;dd MMM yyyy HH:mm:ss&quot;);</span>
+
+    private Format() { }
+
+    /** &quot;HK$ 180&quot; or &quot;HK$ 180.50&quot;. */
+    public static String money(BigDecimal amount) {
+<span class="fc bfc" id="L24" title="All 2 branches covered.">        if (amount == null) return &quot;—&quot;;</span>
+<span class="fc" id="L25">        BigDecimal a = amount.setScale(2, RoundingMode.HALF_UP);</span>
+<span class="fc bfc" id="L26" title="All 2 branches covered.">        return &quot;HK$ &quot; + (a.stripTrailingZeros().scale() &lt;= 0 ? a.setScale(0, RoundingMode.UNNECESSARY).toPlainString()</span>
+<span class="fc" id="L27">                : a.toPlainString());</span>
+    }
+
+<span class="fc bfc" id="L30" title="All 2 branches covered.">    public static String date(LocalDateTime t) { return t == null ? &quot;—&quot; : t.format(DATE); }</span>
+<span class="fc bfc" id="L31" title="All 2 branches covered.">    public static String dateTime(LocalDateTime t) { return t == null ? &quot;—&quot; : t.format(DATE_TIME); }</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">    public static String dateTimeSeconds(LocalDateTime t) { return t == null ? &quot;—&quot; : t.format(DATE_TIME_SECONDS); }</span>
+
+    /** &quot;14 days&quot;, &quot;2 hours 30 minutes&quot;, &quot;5 seconds&quot;. */
+    public static String duration(Duration d) {
+<span class="fc bfc" id="L36" title="All 2 branches covered.">        if (d == null) return &quot;—&quot;;</span>
+<span class="fc" id="L37">        long s = d.getSeconds();</span>
+<span class="fc" id="L38">        List&lt;String&gt; parts = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L39">        long days = s / 86_400, hours = s % 86_400 / 3600, minutes = s % 3600 / 60, seconds = s % 60;</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">        if (days &gt; 0) parts.add(plural(days, &quot;day&quot;));</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">        if (hours &gt; 0) parts.add(plural(hours, &quot;hour&quot;));</span>
+<span class="fc bfc" id="L42" title="All 2 branches covered.">        if (minutes &gt; 0) parts.add(plural(minutes, &quot;minute&quot;));</span>
+<span class="fc bfc" id="L43" title="All 4 branches covered.">        if (seconds &gt; 0 || parts.isEmpty()) parts.add(plural(seconds, &quot;second&quot;));</span>
+<span class="fc" id="L44">        return String.join(&quot; &quot;, parts.subList(0, Math.min(2, parts.size())));</span>
+    }
+
+    /** &quot;★★★★☆&quot; for a 1–5 rating. */
+    public static String stars(int n) {
+<span class="fc" id="L49">        return &quot;★&quot;.repeat(n) + &quot;☆&quot;.repeat(5 - n);</span>
+    }
+
+    /** &quot;4.5 ★ (2 ratings)&quot; or &quot;No ratings yet&quot;. */
+    public static String rating(OptionalDouble average, long count) {
+<span class="fc bfc" id="L54" title="All 2 branches covered.">        return average.isPresent()</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                ? String.format(&quot;%.1f ★ (%d rating%s)&quot;, average.getAsDouble(), count, count == 1 ? &quot;&quot; : &quot;s&quot;)</span>
+<span class="fc" id="L56">                : &quot;No ratings yet&quot;;</span>
+    }
+
+    /** What a listing asks for: its price, its maximum lending duration, or &quot;free&quot;. */
+    public static String terms(Listing l) {
+<span class="fc bfc" id="L61" title="All 3 branches covered.">        return switch (l.getListingType()) {</span>
+<span class="fc" id="L62">            case SELL -&gt; money(l.getPrice());</span>
+<span class="fc" id="L63">            case LEND -&gt; &quot;lend up to &quot; + duration(l.getLendingDuration());</span>
+<span class="fc" id="L64">            case GIVEAWAY -&gt; &quot;free&quot;;</span>
+        };
+    }
+
+    /** &quot;Full Name (@username)&quot;. */
+    public static String person(String displayName, String username) {
+<span class="fc" id="L70">        return displayName + &quot; (@&quot; + username + &quot;)&quot;;</span>
+    }
+
+    /** &quot;1 listing&quot;, &quot;3 listings&quot;: a count with its unit, plural when it is not one. */
+    public static String plural(long n, String unit) {
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        return n + &quot; &quot; + unit + (n == 1 ? &quot;&quot; : &quot;s&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

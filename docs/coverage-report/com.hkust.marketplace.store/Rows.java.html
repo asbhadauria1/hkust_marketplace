@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Rows.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.store</a> &gt; <span class="el_source">Rows.java</span></div><h1>Rows.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.store;
+
+import com.hkust.marketplace.models.*;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * The marketplace data as rows of the database tables ({@link Table}): each record becomes a row of
+ * plain values in its table's column order, each a String (text), a Long (integer) or null. Dates,
+ * amounts, durations and choices are stored as text (see {@code db/schema.sql}).
+ *
+ * &lt;p&gt;DataStore keeps the rows the database holds, so after a change it can find the rows the change
+ * added, altered or removed, save only those, and undo a change by building the tables again from
+ * the rows. Two Rows are equal when every table holds the same rows, whatever their order.
+ */
+final class Rows {
+<span class="fc" id="L20">    private final Map&lt;Table, LinkedHashMap&lt;List&lt;Object&gt;, List&lt;Object&gt;&gt;&gt; byTable = new EnumMap&lt;&gt;(Table.class);</span>
+
+<span class="fc" id="L22">    Rows() {</span>
+<span class="fc bfc" id="L23" title="All 2 branches covered.">        for (Table table : Table.values()) byTable.put(table, new LinkedHashMap&lt;&gt;());</span>
+<span class="fc" id="L24">    }</span>
+
+    /** The rows of one table by primary key, in the order the records were added. */
+    Map&lt;List&lt;Object&gt;, List&lt;Object&gt;&gt; of(Table table) {
+<span class="fc" id="L28">        return Collections.unmodifiableMap(byTable.get(table));</span>
+    }
+
+    /** Adds a row read from the database. */
+    void add(Table table, List&lt;Object&gt; row) {
+<span class="fc bfc" id="L33" title="All 2 branches covered.">        if (row.size() != table.columns().size()) {</span>
+<span class="fc" id="L34">            throw new IllegalArgumentException(table.sqlName() + &quot; rows have &quot; + table.columns().size() + &quot; values&quot;);</span>
+        }
+<span class="fc" id="L36">        byTable.get(table).put(table.key(row), Collections.unmodifiableList(new ArrayList&lt;&gt;(row)));</span>
+<span class="fc" id="L37">    }</span>
+
+<span class="pc bpc" id="L39" title="1 of 4 branches missed.">    @Override public boolean equals(Object o) { return o instanceof Rows r &amp;&amp; byTable.equals(r.byTable); }</span>
+<span class="nc" id="L40">    @Override public int hashCode() { return byTable.hashCode(); }</span>
+
+    // ================================================================ records -&gt; rows
+
+    /** The rows of every record in the tables. */
+    static Rows of(DataStore.Tables t) {
+<span class="fc" id="L46">        Rows rows = new Rows();</span>
+<span class="fc" id="L47">        t.users.forEach((key, u) -&gt; {</span>
+<span class="fc" id="L48">            sameKey(key, u.getUsername());</span>
+<span class="fc" id="L49">            rows.put(Table.USERS, u.getUsername(), u.getRole(), u.getFullName(), u.getPasswordHash(),</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">                    u.getAccountStatus(), u.getRegisteredAt(), u instanceof Buyer b ? b.getResidenceHall() : null,</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">                    u instanceof Seller s ? s.getBio() : null);</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">            if (u instanceof Seller s) {</span>
+<span class="fc" id="L53">                List&lt;MeetupLocation&gt; places = s.getPreferredMeetupLocations();</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">                for (int i = 0; i &lt; places.size(); i++) {</span>
+<span class="fc" id="L55">                    rows.put(Table.SELLER_MEETUP_LOCATIONS, u.getUsername(), i, places.get(i));</span>
+                }
+            }
+<span class="fc" id="L58">        });</span>
+<span class="fc" id="L59">        t.listings.forEach((key, l) -&gt; {</span>
+<span class="fc" id="L60">            sameKey(key, l.getId());</span>
+<span class="fc" id="L61">            rows.put(Table.LISTINGS, l.getId(), l.getSellerUsername(), l.getListingType(), l.getTitle(),</span>
+<span class="fc" id="L62">                    l.getDescription(), l.getCategory(), l.getCondition(), l.getPrice(), l.getLendingDuration(),</span>
+<span class="fc" id="L63">                    l.getMeetupLocation(), l.getStatus(), l.getSubmittedAt(), l.getPostedAt(), l.getRejectionReason(),</span>
+<span class="fc" id="L64">                    l.getRemovalReason(), l.getViewCount());</span>
+<span class="fc" id="L65">            List&lt;Photo&gt; photos = l.getPhotos();</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">            for (int i = 0; i &lt; photos.size(); i++) {</span>
+<span class="fc" id="L67">                rows.put(Table.LISTING_PHOTOS, l.getId(), i, photos.get(i).getImageFile(), photos.get(i).getDisplayOrder());</span>
+            }
+<span class="fc" id="L69">        });</span>
+<span class="fc" id="L70">        t.requests.forEach((key, r) -&gt; {</span>
+<span class="fc" id="L71">            sameKey(key, r.getId());</span>
+            String kind;
+<span class="fc" id="L73">            BigDecimal offered = null, countered = null;</span>
+<span class="fc" id="L74">            LocalDateTime start = null, end = null, counterStart = null, counterEnd = null;</span>
+<span class="pc bpc" id="L75" title="1 of 4 branches missed.">            switch (r) {</span>
+<span class="fc" id="L76">                case Offer o -&gt; {</span>
+<span class="fc" id="L77">                    kind = &quot;OFFER&quot;;</span>
+<span class="fc" id="L78">                    offered = o.getOfferPrice();</span>
+<span class="fc" id="L79">                    countered = o.getCounterPrice();</span>
+<span class="fc" id="L80">                }</span>
+<span class="fc" id="L81">                case BorrowRequest b -&gt; {</span>
+<span class="fc" id="L82">                    kind = &quot;BORROW&quot;;</span>
+<span class="fc" id="L83">                    start = b.getProposedStart();</span>
+<span class="fc" id="L84">                    end = b.getProposedEnd();</span>
+<span class="fc" id="L85">                    counterStart = b.getCounterStart();</span>
+<span class="fc" id="L86">                    counterEnd = b.getCounterEnd();</span>
+<span class="fc" id="L87">                }</span>
+<span class="fc" id="L88">                case Claim c -&gt; kind = &quot;CLAIM&quot;;</span>
+<span class="nc" id="L89">                default -&gt; throw new IllegalStateException(&quot;A request of an unknown kind: &quot; + r.getClass().getName());</span>
+            }
+<span class="fc" id="L91">            rows.put(Table.REQUESTS, r.getId(), kind, r.getListingId(), r.getBuyerUsername(), r.getCreatedAt(),</span>
+<span class="fc" id="L92">                    r.getMessage(), r.getStatus(), r.getCounterMessage(), r.getRespondedAt(), offered, countered,</span>
+                    start, end, counterStart, counterEnd);
+<span class="fc" id="L94">        });</span>
+<span class="fc" id="L95">        t.deals.forEach((key, d) -&gt; {</span>
+<span class="fc" id="L96">            sameKey(key, d.getId());</span>
+<span class="fc" id="L97">            rows.put(Table.DEALS, d.getId(), d.getRequestId(), d.getListingId(), d.getBuyerUsername(),</span>
+<span class="fc" id="L98">                    d.getSellerUsername(), d.getDealType(), d.getAgreedPrice(), d.getStartDate(), d.getDueDate(),</span>
+<span class="fc" id="L99">                    d.getCompletedDate(), d.getStatus(), d.isReminderSent());</span>
+<span class="fc" id="L100">        });</span>
+<span class="fc" id="L101">        t.reviews.forEach((key, v) -&gt; {</span>
+<span class="fc" id="L102">            sameKey(key, v.getId());</span>
+<span class="fc" id="L103">            rows.put(Table.REVIEWS, v.getId(), v.getDealId(), v.getListingId(), v.getBuyerUsername(),</span>
+<span class="fc" id="L104">                    v.getSellerUsername(), v.getStars(), v.getComment(), v.getCreatedAt(), v.getSellerReply(),</span>
+<span class="fc" id="L105">                    v.getSellerReplyAt(), v.isFlagged(), v.getFlagReason(), v.isHidden());</span>
+<span class="fc" id="L106">        });</span>
+<span class="fc" id="L107">        t.threads.forEach((key, th) -&gt; {</span>
+<span class="fc" id="L108">            sameKey(key, th.getId());</span>
+<span class="fc" id="L109">            rows.put(Table.CHAT_THREADS, th.getId(), th.getListingId(), th.getBuyerUsername(), th.getSellerUsername(),</span>
+<span class="fc" id="L110">                    th.getStartedAt());</span>
+<span class="fc" id="L111">        });</span>
+<span class="fc" id="L112">        t.messages.forEach((key, m) -&gt; {</span>
+<span class="fc" id="L113">            sameKey(key, m.getId());</span>
+<span class="fc" id="L114">            rows.put(Table.CHAT_MESSAGES, m.getId(), m.getThreadId(), m.getSenderUsername(), m.getContent(),</span>
+<span class="fc" id="L115">                    m.getSentAt(), m.getRequestId(), m.isRead());</span>
+<span class="fc" id="L116">        });</span>
+<span class="fc" id="L117">        t.notifications.forEach((key, n) -&gt; {</span>
+<span class="fc" id="L118">            sameKey(key, n.getId());</span>
+<span class="fc" id="L119">            rows.put(Table.NOTIFICATIONS, n.getId(), n.getRecipientUsername(), n.getCategory(), n.getTitle(),</span>
+<span class="fc" id="L120">                    n.getMessage(), n.getCreatedAt(), n.getRelatedType(), n.getRelatedId(), n.isRead());</span>
+<span class="fc" id="L121">        });</span>
+<span class="fc" id="L122">        t.reports.forEach((key, p) -&gt; {</span>
+<span class="fc" id="L123">            sameKey(key, p.getId());</span>
+<span class="fc" id="L124">            rows.put(Table.LISTING_REPORTS, p.getId(), p.getListingId(), p.getReporterUsername(), p.getReason(),</span>
+<span class="fc" id="L125">                    p.getReportedAt(), p.getStatus());</span>
+<span class="fc" id="L126">        });</span>
+<span class="fc" id="L127">        t.idCounters.forEach((prefix, last) -&gt; rows.put(Table.ID_COUNTERS, prefix, last));</span>
+<span class="fc" id="L128">        return rows;</span>
+    }
+
+    /** Records are kept under their own key; anything else is a programming error, caught before it is saved. */
+    private static void sameKey(String key, String id) {
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">        if (!key.equals(id)) throw new IllegalStateException(&quot;The record &quot; + id + &quot; is kept under the key &quot; + key);</span>
+<span class="fc" id="L134">    }</span>
+
+    private void put(Table table, Object... values) {
+<span class="fc" id="L137">        Object[] plain = new Object[values.length];</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        for (int i = 0; i &lt; values.length; i++) plain[i] = plain(values[i]);</span>
+<span class="fc" id="L139">        add(table, Arrays.asList(plain));</span>
+<span class="fc" id="L140">    }</span>
+
+    /** A value as the database stores it: text, an integer, or null. */
+    private static Object plain(Object v) {
+<span class="pc bpc" id="L144" title="1 of 10 branches missed.">        return switch (v) {</span>
+<span class="fc" id="L145">            case null -&gt; null;</span>
+<span class="fc" id="L146">            case String s -&gt; s;</span>
+<span class="fc" id="L147">            case Enum&lt;?&gt; e -&gt; e.name();</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">            case Boolean b -&gt; b ? 1L : 0L;</span>
+<span class="fc" id="L149">            case Integer i -&gt; (long) i;</span>
+<span class="fc" id="L150">            case Long l -&gt; l;</span>
+<span class="fc" id="L151">            case BigDecimal d -&gt; d.toString();      // keeps the scale: 180.00 stays 180.00</span>
+<span class="fc" id="L152">            case LocalDateTime t -&gt; t.toString();   // ISO-8601, read back exactly</span>
+<span class="fc" id="L153">            case Duration d -&gt; d.toString();        // ISO-8601, e.g. PT336H</span>
+<span class="nc" id="L154">            default -&gt; throw new IllegalStateException(&quot;No column type for a &quot; + v.getClass().getName());</span>
+        };
+    }
+
+    // ================================================================ rows -&gt; records
+
+    /**
+     * Builds the records again from the rows. Throws an unchecked exception (IllegalArgumentException,
+     * ClassCastException, DateTimeParseException...) if a row holds a value the app cannot read.
+     */
+    DataStore.Tables toTables() {
+<span class="fc" id="L165">        DataStore.Tables t = new DataStore.Tables();</span>
+<span class="fc" id="L166">        Map&lt;String, List&lt;MeetupLocation&gt;&gt; places = children(Table.SELLER_MEETUP_LOCATIONS, &quot;seller_username&quot;,</span>
+<span class="fc" id="L167">                v -&gt; v.choice(&quot;location&quot;, MeetupLocation.class));</span>
+<span class="fc bfc" id="L168" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.USERS).values()) {</span>
+<span class="fc" id="L169">            Values v = new Values(Table.USERS, row);</span>
+<span class="fc" id="L170">            String username = v.required(&quot;username&quot;);</span>
+<span class="fc" id="L171">            String name = v.required(&quot;full_name&quot;), hash = v.text(&quot;password_hash&quot;);</span>
+<span class="fc" id="L172">            LocalDateTime since = v.time(&quot;registered_at&quot;);</span>
+<span class="pc bpc" id="L173" title="1 of 4 branches missed.">            User u = switch (v.choice(&quot;role&quot;, UserRole.class)) {</span>
+                case BUYER -&gt; {
+<span class="fc" id="L175">                    Buyer b = new Buyer(username, name, hash, since);</span>
+<span class="fc" id="L176">                    b.setResidenceHall(v.text(&quot;residence_hall&quot;));</span>
+<span class="fc" id="L177">                    yield b;</span>
+                }
+                case SELLER -&gt; {
+<span class="fc" id="L180">                    Seller s = new Seller(username, name, hash, since);</span>
+<span class="fc" id="L181">                    s.setBio(v.text(&quot;bio&quot;));</span>
+<span class="fc" id="L182">                    s.setPreferredMeetupLocations(places.getOrDefault(username, List.of()));</span>
+<span class="fc" id="L183">                    yield s;</span>
+                }
+<span class="fc" id="L185">                case ADMIN -&gt; new Admin(username, name, hash, since);</span>
+<span class="pc" id="L186">                case null -&gt; throw new IllegalArgumentException(&quot;users.&quot; + username + &quot; has no role&quot;);</span>
+            };
+<span class="fc" id="L188">            u.setAccountStatus(v.choice(&quot;account_status&quot;, AccountStatus.class));</span>
+<span class="fc" id="L189">            t.users.put(username, u);</span>
+<span class="fc" id="L190">        }</span>
+
+<span class="fc" id="L192">        Map&lt;String, List&lt;Photo&gt;&gt; photos = children(Table.LISTING_PHOTOS, &quot;listing_id&quot;,</span>
+<span class="fc" id="L193">                v -&gt; new Photo(v.required(&quot;image_file&quot;), Math.toIntExact(v.integer(&quot;display_order&quot;))));</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.LISTINGS).values()) {</span>
+<span class="fc" id="L195">            Values v = new Values(Table.LISTINGS, row);</span>
+<span class="fc" id="L196">            Listing l = new Listing(v.required(&quot;id&quot;), v.required(&quot;seller_username&quot;));</span>
+<span class="fc" id="L197">            l.setListingType(v.choice(&quot;listing_type&quot;, ListingType.class));</span>
+<span class="fc" id="L198">            l.setTitle(v.text(&quot;title&quot;));</span>
+<span class="fc" id="L199">            l.setDescription(v.text(&quot;description&quot;));</span>
+<span class="fc" id="L200">            l.setCategory(v.choice(&quot;category&quot;, Category.class));</span>
+<span class="fc" id="L201">            l.setCondition(v.choice(&quot;item_condition&quot;, ItemCondition.class));</span>
+<span class="fc" id="L202">            l.setPrice(v.money(&quot;price&quot;));</span>
+<span class="fc" id="L203">            l.setLendingDuration(v.duration(&quot;lending_duration&quot;));</span>
+<span class="fc" id="L204">            l.setMeetupLocation(v.choice(&quot;meetup_location&quot;, MeetupLocation.class));</span>
+<span class="fc" id="L205">            l.setStatus(v.choice(&quot;status&quot;, ListingStatus.class));</span>
+<span class="fc" id="L206">            l.setSubmittedAt(v.time(&quot;submitted_at&quot;));</span>
+<span class="fc" id="L207">            l.setPostedAt(v.time(&quot;posted_at&quot;));</span>
+<span class="fc" id="L208">            l.setRejectionReason(v.text(&quot;rejection_reason&quot;));</span>
+<span class="fc" id="L209">            l.setRemovalReason(v.text(&quot;removal_reason&quot;));</span>
+<span class="fc" id="L210">            l.setViewCount(Math.toIntExact(v.integer(&quot;view_count&quot;)));</span>
+<span class="fc" id="L211">            l.setPhotos(photos.getOrDefault(l.getId(), List.of()));</span>
+<span class="fc" id="L212">            t.listings.put(l.getId(), l);</span>
+<span class="fc" id="L213">        }</span>
+
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.REQUESTS).values()) {</span>
+<span class="fc" id="L216">            Values v = new Values(Table.REQUESTS, row);</span>
+<span class="fc" id="L217">            String id = v.required(&quot;id&quot;), listing = v.required(&quot;listing_id&quot;), buyer = v.required(&quot;buyer_username&quot;);</span>
+<span class="fc" id="L218">            String message = v.text(&quot;message&quot;);</span>
+<span class="fc" id="L219">            LocalDateTime at = v.time(&quot;created_at&quot;);</span>
+<span class="pc bpc" id="L220" title="1 of 4 branches missed.">            DealRequest r = switch (v.required(&quot;kind&quot;)) {</span>
+                case &quot;OFFER&quot; -&gt; {
+<span class="fc" id="L222">                    Offer o = new Offer(id, listing, buyer, at, message, v.money(&quot;offer_price&quot;));</span>
+<span class="fc" id="L223">                    o.setCounterPrice(v.money(&quot;counter_price&quot;));</span>
+<span class="fc" id="L224">                    yield o;</span>
+                }
+                case &quot;BORROW&quot; -&gt; {
+<span class="fc" id="L227">                    BorrowRequest b = new BorrowRequest(id, listing, buyer, at, message, v.time(&quot;proposed_start&quot;),</span>
+<span class="fc" id="L228">                            v.time(&quot;proposed_end&quot;));</span>
+<span class="fc" id="L229">                    b.setCounterPeriod(v.time(&quot;counter_start&quot;), v.time(&quot;counter_end&quot;));</span>
+<span class="fc" id="L230">                    yield b;</span>
+                }
+<span class="fc" id="L232">                case &quot;CLAIM&quot; -&gt; new Claim(id, listing, buyer, at, message);</span>
+<span class="pc" id="L233">                default -&gt; throw new IllegalArgumentException(&quot;requests.&quot; + id + &quot; is of an unknown kind&quot;);</span>
+            };
+<span class="fc" id="L235">            r.setStatus(v.choice(&quot;status&quot;, RequestStatus.class));</span>
+<span class="fc" id="L236">            r.setCounterMessage(v.text(&quot;counter_message&quot;));</span>
+<span class="fc" id="L237">            r.setRespondedAt(v.time(&quot;responded_at&quot;));</span>
+<span class="fc" id="L238">            t.requests.put(id, r);</span>
+<span class="fc" id="L239">        }</span>
+
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.DEALS).values()) {</span>
+<span class="fc" id="L242">            Values v = new Values(Table.DEALS, row);</span>
+<span class="fc" id="L243">            Deal d = new Deal(v.required(&quot;id&quot;), v.required(&quot;request_id&quot;), v.required(&quot;listing_id&quot;),</span>
+<span class="fc" id="L244">                    v.required(&quot;buyer_username&quot;), v.required(&quot;seller_username&quot;), v.choice(&quot;deal_type&quot;, DealType.class),</span>
+<span class="fc" id="L245">                    v.money(&quot;agreed_price&quot;), v.time(&quot;start_date&quot;), v.time(&quot;due_date&quot;));</span>
+<span class="fc" id="L246">            d.setCompletedDate(v.time(&quot;completed_date&quot;));</span>
+<span class="fc" id="L247">            d.setStatus(v.choice(&quot;status&quot;, DealStatus.class));</span>
+<span class="fc" id="L248">            d.setReminderSent(v.flag(&quot;reminder_sent&quot;));</span>
+<span class="fc" id="L249">            t.deals.put(d.getId(), d);</span>
+<span class="fc" id="L250">        }</span>
+
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.REVIEWS).values()) {</span>
+<span class="fc" id="L253">            Values v = new Values(Table.REVIEWS, row);</span>
+<span class="fc" id="L254">            Review r = new Review(v.required(&quot;id&quot;), v.required(&quot;deal_id&quot;), v.required(&quot;listing_id&quot;),</span>
+<span class="fc" id="L255">                    v.required(&quot;buyer_username&quot;), v.required(&quot;seller_username&quot;), Math.toIntExact(v.integer(&quot;stars&quot;)),</span>
+<span class="fc" id="L256">                    v.text(&quot;comment&quot;), v.time(&quot;created_at&quot;));</span>
+<span class="fc" id="L257">            r.setSellerReply(v.text(&quot;seller_reply&quot;), v.time(&quot;seller_reply_at&quot;));</span>
+<span class="fc" id="L258">            r.setFlag(v.flag(&quot;flagged&quot;), v.text(&quot;flag_reason&quot;));</span>
+<span class="fc" id="L259">            r.setHidden(v.flag(&quot;hidden&quot;));</span>
+<span class="fc" id="L260">            t.reviews.put(r.getId(), r);</span>
+<span class="fc" id="L261">        }</span>
+
+<span class="fc bfc" id="L263" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.CHAT_THREADS).values()) {</span>
+<span class="fc" id="L264">            Values v = new Values(Table.CHAT_THREADS, row);</span>
+<span class="fc" id="L265">            ChatThread th = new ChatThread(v.required(&quot;id&quot;), v.required(&quot;listing_id&quot;), v.required(&quot;buyer_username&quot;),</span>
+<span class="fc" id="L266">                    v.required(&quot;seller_username&quot;), v.time(&quot;started_at&quot;));</span>
+<span class="fc" id="L267">            t.threads.put(th.getId(), th);</span>
+<span class="fc" id="L268">        }</span>
+
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.CHAT_MESSAGES).values()) {</span>
+<span class="fc" id="L271">            Values v = new Values(Table.CHAT_MESSAGES, row);</span>
+<span class="fc" id="L272">            ChatMessage m = new ChatMessage(v.required(&quot;id&quot;), v.required(&quot;thread_id&quot;), v.required(&quot;sender_username&quot;),</span>
+<span class="fc" id="L273">                    v.text(&quot;content&quot;), v.time(&quot;sent_at&quot;), v.text(&quot;request_id&quot;));</span>
+<span class="fc" id="L274">            m.setRead(v.flag(&quot;is_read&quot;));</span>
+<span class="fc" id="L275">            t.messages.put(m.getId(), m);</span>
+<span class="fc" id="L276">        }</span>
+
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.NOTIFICATIONS).values()) {</span>
+<span class="fc" id="L279">            Values v = new Values(Table.NOTIFICATIONS, row);</span>
+<span class="fc" id="L280">            Notification n = new Notification(v.required(&quot;id&quot;), v.required(&quot;recipient_username&quot;),</span>
+<span class="fc" id="L281">                    v.choice(&quot;category&quot;, NotificationCategory.class), v.text(&quot;title&quot;), v.text(&quot;message&quot;),</span>
+<span class="fc" id="L282">                    v.time(&quot;created_at&quot;), v.choice(&quot;related_type&quot;, RelatedType.class), v.text(&quot;related_id&quot;));</span>
+<span class="fc" id="L283">            n.setRead(v.flag(&quot;is_read&quot;));</span>
+<span class="fc" id="L284">            t.notifications.put(n.getId(), n);</span>
+<span class="fc" id="L285">        }</span>
+
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.LISTING_REPORTS).values()) {</span>
+<span class="fc" id="L288">            Values v = new Values(Table.LISTING_REPORTS, row);</span>
+<span class="fc" id="L289">            ListingReport p = new ListingReport(v.required(&quot;id&quot;), v.required(&quot;listing_id&quot;),</span>
+<span class="fc" id="L290">                    v.required(&quot;reporter_username&quot;), v.text(&quot;reason&quot;), v.time(&quot;reported_at&quot;));</span>
+<span class="fc" id="L291">            p.setStatus(v.choice(&quot;status&quot;, ReportStatus.class));</span>
+<span class="fc" id="L292">            t.reports.put(p.getId(), p);</span>
+<span class="fc" id="L293">        }</span>
+
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(Table.ID_COUNTERS).values()) {</span>
+<span class="fc" id="L296">            Values v = new Values(Table.ID_COUNTERS, row);</span>
+<span class="fc" id="L297">            t.idCounters.put(v.required(&quot;prefix&quot;), v.integer(&quot;last_value&quot;));</span>
+<span class="fc" id="L298">        }</span>
+<span class="fc" id="L299">        return t;</span>
+    }
+
+    /**
+     * The values of a list kept in a child table (a seller's meet-up places, a listing's photos), by
+     * the key of the record they belong to and in the order of their {@code position} column.
+     */
+    private &lt;T&gt; Map&lt;String, List&lt;T&gt;&gt; children(Table table, String parentColumn, java.util.function.Function&lt;Values, T&gt; value) {
+<span class="fc" id="L307">        Map&lt;String, TreeMap&lt;Long, T&gt;&gt; byParent = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        for (List&lt;Object&gt; row : of(table).values()) {</span>
+<span class="fc" id="L309">            Values v = new Values(table, row);</span>
+<span class="fc" id="L310">            byParent.computeIfAbsent(v.required(parentColumn), k -&gt; new TreeMap&lt;&gt;()).put(v.integer(&quot;position&quot;), value.apply(v));</span>
+<span class="fc" id="L311">        }</span>
+<span class="fc" id="L312">        Map&lt;String, List&lt;T&gt;&gt; lists = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L313">        byParent.forEach((parent, inOrder) -&gt; lists.put(parent, new ArrayList&lt;&gt;(inOrder.values())));</span>
+<span class="fc" id="L314">        return lists;</span>
+    }
+
+    /** One row's values, read by column name and turned back into the model's types. */
+<span class="fc" id="L318">    private record Values(Table table, List&lt;Object&gt; row) {</span>
+<span class="fc" id="L319">        private Object get(String column) { return row.get(table.column(column)); }</span>
+
+<span class="fc" id="L321">        String text(String column) { return (String) get(column); }</span>
+
+        String required(String column) {
+<span class="fc" id="L324">            String v = text(column);</span>
+<span class="pc bpc" id="L325" title="1 of 2 branches missed.">            if (v == null) throw new IllegalArgumentException(table.sqlName() + &quot;.&quot; + column + &quot; is empty&quot;);</span>
+<span class="fc" id="L326">            return v;</span>
+        }
+
+        long integer(String column) {
+<span class="fc" id="L330">            Object v = get(column);</span>
+<span class="pc bpc" id="L331" title="1 of 2 branches missed.">            if (v == null) throw new IllegalArgumentException(table.sqlName() + &quot;.&quot; + column + &quot; is empty&quot;);</span>
+<span class="fc" id="L332">            return (Long) v;</span>
+        }
+
+        boolean flag(String column) {
+<span class="fc" id="L336">            long v = integer(column);</span>
+<span class="pc bpc" id="L337" title="1 of 4 branches missed.">            if (v != 0 &amp;&amp; v != 1) throw new IllegalArgumentException(table.sqlName() + &quot;.&quot; + column + &quot; is not 0 or 1&quot;);</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">            return v == 1;</span>
+        }
+
+        LocalDateTime time(String column) {
+<span class="fc" id="L342">            String v = text(column);</span>
+<span class="fc bfc" id="L343" title="All 2 branches covered.">            return v == null ? null : LocalDateTime.parse(v);</span>
+        }
+
+        BigDecimal money(String column) {
+<span class="fc" id="L347">            String v = text(column);</span>
+<span class="fc bfc" id="L348" title="All 2 branches covered.">            return v == null ? null : new BigDecimal(v);</span>
+        }
+
+        Duration duration(String column) {
+<span class="fc" id="L352">            String v = text(column);</span>
+<span class="fc bfc" id="L353" title="All 2 branches covered.">            return v == null ? null : Duration.parse(v);</span>
+        }
+
+        &lt;E extends Enum&lt;E&gt;&gt; E choice(String column, Class&lt;E&gt; type) {
+<span class="fc" id="L357">            String v = text(column);</span>
+<span class="pc bpc" id="L358" title="1 of 2 branches missed.">            return v == null ? null : Enum.valueOf(type, v);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

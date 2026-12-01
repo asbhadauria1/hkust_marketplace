@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DealService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">DealService.java</span></div><h1>DealService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.AccessDeniedException;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.utils.AppConfig;
+import com.hkust.marketplace.utils.Format;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Deals created when a request is accepted: the buyer's My Deals / history (Tasks 1.6, 1.9),
+ * the seller's view (Tasks 2.4, 2.8), the Admin's record (Task 3.5) and the Timer actor's
+ * deadline processing — due-date reminders and auto-return (UC-B12).
+ */
+public final class DealService {
+    private final Services s;
+
+<span class="fc" id="L25">    DealService(Services s) { this.s = s; }</span>
+
+    // ================================================================ queries
+
+    public List&lt;Deal&gt; forBuyer(Session buyer) {
+<span class="fc" id="L30">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L31">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L32">            return sorted(s.store.deals().values().stream().filter(d -&gt; d.getBuyerUsername().equals(me.getUsername())).toList());</span>
+        });
+    }
+
+    public List&lt;Deal&gt; forSeller(Session seller) {
+<span class="fc" id="L37">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L38">            Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L39">            return sorted(s.store.deals().values().stream().filter(d -&gt; d.getSellerUsername().equals(me.getUsername())).toList());</span>
+        });
+    }
+
+    /**
+     * Deal History filters (Task 1.9, UC-B10); null or blank fields mean &quot;any&quot;. keyword is matched
+     * against the item title, seller against the seller's username or name, and the date range
+     * (both ends included) against the deal date: when the deal was completed or the item returned.
+     */
+<span class="fc" id="L48">    public record HistoryQuery(String keyword, Category category, String seller, LocalDate from, LocalDate to) {</span>
+<span class="fc" id="L49">        public static HistoryQuery all() { return new HistoryQuery(null, null, null, null, null); }</span>
+    }
+
+    /**
+     * The buyer's finished deals (completed, returned or auto-returned) matching every criterion,
+     * most recent first. Throws ValidationException for an invalid date range.
+     */
+    public List&lt;Deal&gt; history(Session buyer, HistoryQuery q) {
+<span class="fc" id="L57">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L58">        Search.dateRange(errors, q.from(), q.to());</span>
+<span class="fc" id="L59">        Validate.throwIfAny(errors);</span>
+<span class="fc" id="L60">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L61">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L62">            String kw = Search.keyword(q.keyword());</span>
+<span class="fc" id="L63">            String seller = Search.keyword(q.seller());</span>
+<span class="fc" id="L64">            return s.store.deals().values().stream()</span>
+<span class="fc bfc" id="L65" title="All 4 branches covered.">                    .filter(d -&gt; d.getBuyerUsername().equals(me.getUsername()) &amp;&amp; d.getStatus().isFinished())</span>
+<span class="fc" id="L66">                    .filter(d -&gt; {</span>
+<span class="fc" id="L67">                        Listing l = s.store.listings().get(d.getListingId());</span>
+<span class="fc bfc" id="L68" title="All 6 branches covered.">                        return Search.contains(l.getTitle(), kw) &amp;&amp; (q.category() == null || l.getCategory() == q.category());</span>
+                    })
+<span class="fc" id="L70">                    .filter(d -&gt; Search.user(s, d.getSellerUsername(), seller))</span>
+<span class="fc" id="L71">                    .filter(d -&gt; Search.within(d.getCompletedDate(), q.from(), q.to()))</span>
+<span class="fc" id="L72">                    .sorted(Comparator.comparing(Deal::getCompletedDate).reversed())</span>
+<span class="fc" id="L73">                    .toList();</span>
+        });
+    }
+
+    /** Every deal in the system, newest first (Task 3.5). */
+    public List&lt;Deal&gt; all(Session admin) {
+<span class="nc" id="L79">        return s.store.read(() -&gt; {</span>
+<span class="nc" id="L80">            s.guard.requireAdmin(admin);</span>
+<span class="nc" id="L81">            return sorted(List.copyOf(s.store.deals().values()));</span>
+        });
+    }
+
+    /**
+     * All Deals Record filters (Task 3.5, UC-A05); null or blank fields mean &quot;any&quot;. keyword is
+     * matched against the item title, buyer / seller against the username or name, and the date
+     * range (both ends included) against the start date, when the request was accepted.
+     */
+<span class="fc" id="L90">    public record DealQuery(String keyword, DealType type, DealStatus status, String buyer, String seller,</span>
+                            LocalDate from, LocalDate to) {
+<span class="fc" id="L92">        public static DealQuery all() { return new DealQuery(null, null, null, null, null, null, null); }</span>
+    }
+
+    /** The deals matching every criterion, newest first. Throws ValidationException for an invalid date range. */
+    public List&lt;Deal&gt; search(Session admin, DealQuery q) {
+<span class="fc" id="L97">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L98">        Search.dateRange(errors, q.from(), q.to());</span>
+<span class="fc" id="L99">        Validate.throwIfAny(errors);</span>
+<span class="fc" id="L100">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L101">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L102">            String kw = Search.keyword(q.keyword());</span>
+<span class="fc" id="L103">            String buyer = Search.keyword(q.buyer());</span>
+<span class="fc" id="L104">            String seller = Search.keyword(q.seller());</span>
+<span class="fc" id="L105">            return sorted(s.store.deals().values().stream()</span>
+<span class="fc bfc" id="L106" title="All 4 branches covered.">                    .filter(d -&gt; q.type() == null || d.getDealType() == q.type())</span>
+<span class="fc bfc" id="L107" title="All 4 branches covered.">                    .filter(d -&gt; q.status() == null || d.getStatus() == q.status())</span>
+<span class="fc" id="L108">                    .filter(d -&gt; Search.within(d.getStartDate(), q.from(), q.to()))</span>
+<span class="fc" id="L109">                    .filter(d -&gt; Search.contains(s.store.listings().get(d.getListingId()).getTitle(), kw))</span>
+<span class="fc" id="L110">                    .filter(d -&gt; Search.user(s, d.getBuyerUsername(), buyer))</span>
+<span class="fc" id="L111">                    .filter(d -&gt; Search.user(s, d.getSellerUsername(), seller))</span>
+<span class="fc" id="L112">                    .toList());</span>
+        });
+    }
+
+    public Deal get(Session session, String dealId) {
+<span class="nc" id="L117">        return s.store.read(() -&gt; {</span>
+<span class="nc" id="L118">            User me = s.guard.require(session);</span>
+<span class="nc" id="L119">            Deal d = s.store.deals().get(dealId);</span>
+<span class="nc bnc" id="L120" title="All 2 branches missed.">            if (d == null) throw new ServiceException(&quot;This deal no longer exists.&quot;);</span>
+<span class="nc bnc" id="L121" title="All 4 branches missed.">            if (me.getRole() != UserRole.ADMIN &amp;&amp; !d.getBuyerUsername().equals(me.getUsername())</span>
+<span class="nc bnc" id="L122" title="All 2 branches missed.">                    &amp;&amp; !d.getSellerUsername().equals(me.getUsername())) {</span>
+<span class="nc" id="L123">                throw new AccessDeniedException(&quot;You cannot view this deal.&quot;);</span>
+            }
+<span class="nc" id="L125">            return d;</span>
+        });
+    }
+
+    /** The deal's listing title (listings are never hard-deleted, so it always exists). */
+    public String listingTitle(Deal d) {
+<span class="nc" id="L131">        return s.store.read(() -&gt; s.store.listings().get(d.getListingId()).getTitle());</span>
+    }
+
+    private static List&lt;Deal&gt; sorted(List&lt;Deal&gt; deals) {
+<span class="fc" id="L135">        return deals.stream().sorted(Comparator.comparing(Deal::getStartDate).reversed()).toList();</span>
+    }
+
+    // ================================================================ buyer actions (Task 1.6)
+
+    /**
+     * The buyer returns a borrowed item before its due date; the listing becomes Live again. A
+     * borrowing accepted for a later start can be returned only once its period has started:
+     * before that the buyer does not have the item, and a return would end the deal before it began.
+     */
+    public void returnItem(Session buyer, String dealId) {
+<span class="fc" id="L146">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L147">            Deal d = ownDeal(buyer, dealId);</span>
+<span class="pc bpc" id="L148" title="1 of 2 branches missed.">            if (d.getDealType() != DealType.BORROW) throw new ServiceException(&quot;Only borrowed items can be returned.&quot;);</span>
+<span class="fc bfc" id="L149" title="All 2 branches covered.">            if (d.getStatus() == DealStatus.AUTO_RETURNED) {</span>
+<span class="fc" id="L150">                throw new ServiceException(&quot;This item was already returned automatically at its due date.&quot;);</span>
+            }
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">            if (d.getStatus() != DealStatus.IN_PROGRESS) throw new ServiceException(&quot;This deal is no longer in progress.&quot;);</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            if (!hasStarted(d)) {</span>
+<span class="fc" id="L154">                throw new ServiceException(&quot;This borrowing starts on &quot; + Format.dateTimeSeconds(d.getStartDate())</span>
+                        + &quot;. You can return the item once the borrowing period has started.&quot;);
+            }
+<span class="fc" id="L157">            finish(d, DealStatus.RETURNED, s.now(), &quot;returned&quot;, &quot;Item returned&quot;);</span>
+<span class="fc" id="L158">        });</span>
+<span class="fc" id="L159">    }</span>
+
+    /** True once the deal's start date has come (a borrowing may be accepted for a later start). */
+    public boolean hasStarted(Deal d) {
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        return !s.now().isBefore(d.getStartDate());</span>
+    }
+
+    /** The buyer confirms a purchased or claimed item was received; the listing becomes Sold / Given. */
+    public void complete(Session buyer, String dealId) {
+<span class="fc" id="L168">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L169">            Deal d = ownDeal(buyer, dealId);</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">            if (d.getDealType() == DealType.BORROW) throw new ServiceException(&quot;Borrowed items are returned, not completed.&quot;);</span>
+<span class="pc bpc" id="L171" title="1 of 2 branches missed.">            if (d.getStatus() != DealStatus.IN_PROGRESS) throw new ServiceException(&quot;This deal is no longer in progress.&quot;);</span>
+<span class="fc" id="L172">            finish(d, DealStatus.COMPLETED, s.now(), &quot;marked as complete&quot;, &quot;Deal completed&quot;);</span>
+<span class="fc" id="L173">        });</span>
+<span class="fc" id="L174">    }</span>
+
+    private Deal ownDeal(Session buyer, String dealId) {
+<span class="fc" id="L177">        Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L178">        Deal d = s.store.deals().get(dealId);</span>
+<span class="pc bpc" id="L179" title="1 of 4 branches missed.">        if (d == null || !d.getBuyerUsername().equals(me.getUsername())) throw new ServiceException(&quot;Deal not found.&quot;);</span>
+<span class="fc" id="L180">        return d;</span>
+    }
+
+    // ================================================================ Timer actor (UC-B12)
+
+    /**
+     * Sends due-date reminders, auto-returns expired borrowings and closes borrow requests that
+     * can no longer lead to a deal. Called periodically by DeadlineScheduler. Returns true if
+     * anything changed (so open screens can refresh).
+     */
+    public boolean processDeadlines() {
+<span class="fc" id="L191">        LocalDateTime now = s.now();</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">        boolean due = s.store.read(() -&gt; s.store.deals().values().stream().anyMatch(d -&gt; needsAction(d, now))</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">                || s.requests().hasExpiredBorrowRequests(now));</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        if (!due) return false;</span>
+<span class="fc" id="L195">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L196">            s.store.deals().values().stream().filter(d -&gt; needsAction(d, now)).toList().forEach(d -&gt; {</span>
+<span class="fc" id="L197">                String title = s.store.listings().get(d.getListingId()).getTitle();</span>
+<span class="fc bfc" id="L198" title="All 2 branches covered.">                if (!now.isBefore(d.getDueDate())) {</span>
+<span class="fc" id="L199">                    finish(d, DealStatus.AUTO_RETURNED, d.getDueDate(), &quot;was returned automatically at its due date&quot;,</span>
+                            &quot;Item auto-returned&quot;);
+<span class="fc" id="L201">                    s.notifications().send(d.getBuyerUsername(), NotificationCategory.REMINDER, &quot;Item auto-returned&quot;,</span>
+                            &quot;Your borrowing period for \&quot;&quot; + title + &quot;\&quot; ended and the item was marked as returned.&quot;,
+<span class="fc" id="L203">                            RelatedType.DEAL, d.getId());</span>
+                } else {
+<span class="fc" id="L205">                    d.setReminderSent(true);</span>
+<span class="fc" id="L206">                    s.notifications().send(d.getBuyerUsername(), NotificationCategory.REMINDER, &quot;Borrowing due soon&quot;,</span>
+<span class="fc" id="L207">                            &quot;\&quot;&quot; + title + &quot;\&quot; is due back on &quot; + Format.dateTimeSeconds(d.getDueDate()) + &quot;.&quot;,</span>
+<span class="fc" id="L208">                            RelatedType.DEAL, d.getId());</span>
+                }
+<span class="fc" id="L210">            });</span>
+<span class="fc" id="L211">            s.requests().expireBorrowRequests(now);</span>
+<span class="fc" id="L212">        });</span>
+<span class="fc" id="L213">        return true;</span>
+    }
+
+    private static boolean needsAction(Deal d, LocalDateTime now) {
+<span class="fc" id="L217">        return needsAction(d, now, AppConfig.REMINDER_WINDOW);</span>
+    }
+
+    /**
+     * A borrowing is auto-returned at its due date. Its reminder is sent once it is within
+     * {@code reminderWindow} of the due date, but never before the borrowing has started (a
+     * borrowing shorter than the window is reminded when it starts).
+     */
+    static boolean needsAction(Deal d, LocalDateTime now, Duration reminderWindow) {
+<span class="pc bpc" id="L226" title="1 of 4 branches missed.">        if (d.getDealType() != DealType.BORROW || d.getStatus() != DealStatus.IN_PROGRESS) return false;</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        return !now.isBefore(d.getDueDate())</span>
+<span class="fc bfc" id="L228" title="All 4 branches covered.">                || !d.isReminderSent() &amp;&amp; !now.isBefore(d.getStartDate())</span>
+<span class="fc bfc" id="L229" title="All 2 branches covered.">                &amp;&amp; !now.isBefore(d.getDueDate().minus(reminderWindow));</span>
+    }
+
+    // ================================================================ internal (inside a write)
+
+    /** Creates the deal for an accepted request and updates the listing status. */
+    Deal createDeal(DealRequest r, Listing l, BigDecimal price, LocalDateTime start, LocalDateTime end) {
+<span class="fc" id="L236">        DealType type = DealType.forListing(l.getListingType());</span>
+<span class="fc" id="L237">        LocalDateTime now = s.now();</span>
+<span class="fc" id="L238">        LocalDateTime startDate = now, dueDate = null;</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">        if (type == DealType.BORROW) {</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">            startDate = start.isAfter(now) ? start : now;           // a start entered as &quot;now&quot; may have passed</span>
+<span class="fc" id="L241">            dueDate = startDate.plus(Duration.between(start, end)); // keep the agreed length</span>
+        }
+<span class="fc" id="L243">        Deal d = new Deal(s.store.nextId(&quot;D&quot;), r.getId(), l.getId(), r.getBuyerUsername(), l.getSellerUsername(),</span>
+                type, price, startDate, dueDate);
+<span class="fc" id="L245">        s.store.deals().put(d.getId(), d);</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        l.setStatus(type == DealType.BORROW ? ListingStatus.LENT : ListingStatus.RESERVED);</span>
+<span class="fc" id="L247">        return d;</span>
+    }
+
+    private void finish(Deal d, DealStatus status, LocalDateTime when, String what, String title) {
+<span class="fc" id="L251">        Listing l = s.store.listings().get(d.getListingId());</span>
+<span class="fc" id="L252">        d.setStatus(status);</span>
+<span class="fc" id="L253">        d.setCompletedDate(when);</span>
+<span class="pc bpc" id="L254" title="1 of 4 branches missed.">        if (l.getStatus() == ListingStatus.LENT || l.getStatus() == ListingStatus.RESERVED) {</span>
+<span class="pc bpc" id="L255" title="1 of 3 branches missed.">            l.setStatus(switch (d.getDealType()) {</span>
+<span class="fc" id="L256">                case BORROW -&gt; ListingStatus.LIVE;  // can be borrowed again</span>
+<span class="fc" id="L257">                case PURCHASE -&gt; ListingStatus.SOLD;</span>
+<span class="nc" id="L258">                case GIVEAWAY -&gt; ListingStatus.GIVEN;</span>
+            });
+        }
+<span class="fc" id="L261">        String buyer = s.users().displayName(d.getBuyerUsername());</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        String text = status == DealStatus.AUTO_RETURNED</span>
+<span class="fc" id="L263">                ? &quot;\&quot;&quot; + l.getTitle() + &quot;\&quot; borrowed by &quot; + buyer + &quot; &quot; + what + &quot;.&quot;</span>
+<span class="fc" id="L264">                : buyer + &quot; &quot; + what + &quot; \&quot;&quot; + l.getTitle() + &quot;\&quot;.&quot;;</span>
+<span class="fc" id="L265">        s.notifications().send(d.getSellerUsername(), NotificationCategory.DEAL, title, text, RelatedType.DEAL, d.getId());</span>
+<span class="fc" id="L266">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

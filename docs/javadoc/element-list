@@ -1,0 +1,11 @@
+com.hkust.marketplace
+com.hkust.marketplace.controllers
+com.hkust.marketplace.controllers.admin
+com.hkust.marketplace.controllers.buyer
+com.hkust.marketplace.controllers.seller
+com.hkust.marketplace.models
+com.hkust.marketplace.security
+com.hkust.marketplace.services
+com.hkust.marketplace.store
+com.hkust.marketplace.ui
+com.hkust.marketplace.utils

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AccessGuard.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.security</a> &gt; <span class="el_source">AccessGuard.java</span></div><h1>AccessGuard.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.security;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.store.DataStore;
+
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Role-based access control at the service layer. Every service method starts with
+ * {@link #require}, so a buyer session cannot call seller- or admin-only operations even if
+ * a screen were to expose them. The account's status is re-checked on every call, so a user
+ * deactivated or deleted by the Admin loses access at their next action.
+ *
+ * &lt;p&gt;The guard also issues the sessions (at login) and accepts only the ones it issued and that
+ * have not ended (at logout), so a session cannot be forged: see {@link Session}. The app has one
+ * guard, held by the service layer and out of the screens' reach.
+ *
+ * &lt;p&gt;{@link #require} must be called inside a DataStore read/write.
+ */
+public final class AccessGuard {
+    private static final int TOKEN_BYTES = 32; // 256 random bits: cannot be guessed
+<span class="fc" id="L26">    private static final SecureRandom RANDOM = new SecureRandom();</span>
+
+    private final DataStore store;
+    /** The sessions this guard issued and that have not ended, by token. Logins and logouts may come from any thread. */
+<span class="fc" id="L30">    private final Map&lt;String, Session&gt; live = new ConcurrentHashMap&lt;&gt;();</span>
+
+<span class="fc" id="L32">    public AccessGuard(DataStore store) {</span>
+<span class="fc" id="L33">        this.store = store;</span>
+<span class="fc" id="L34">    }</span>
+
+    /**
+     * Starts a session for an account whose password has just been verified. Only
+     * {@code AuthService.login} calls it, after checking the password, the portal and the status.
+     */
+    public Session issue(User user) {
+<span class="fc" id="L41">        byte[] bytes = new byte[TOKEN_BYTES];</span>
+<span class="fc" id="L42">        RANDOM.nextBytes(bytes);</span>
+<span class="fc" id="L43">        Session session = new Session(user.getUsername(), user.getRole(),</span>
+<span class="fc" id="L44">                Base64.getUrlEncoder().withoutPadding().encodeToString(bytes), this);</span>
+<span class="fc" id="L45">        live.put(session.token(), session);</span>
+<span class="fc" id="L46">        return session;</span>
+    }
+
+    /** Ends a session (logout): {@link #require} refuses it from then on. */
+    void revoke(Session session) {
+<span class="fc" id="L51">        live.remove(session.token(), session);</span>
+<span class="fc" id="L52">    }</span>
+
+    /**
+     * Returns the caller's account if the session was issued by this guard and has not ended, its
+     * account still exists, is active and has the session's role, and that role is one of
+     * {@code allowed} (any role when none is given).
+     */
+    public User require(Session session, UserRole... allowed) {
+<span class="fc bfc" id="L60" title="All 2 branches covered.">        if (session == null) throw new AccessDeniedException(&quot;Please log in first.&quot;);</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">        if (live.get(session.token()) != session) {</span>
+<span class="fc" id="L62">            throw new AccessDeniedException(&quot;Your session is no longer valid. Please log in again.&quot;);</span>
+        }
+<span class="fc" id="L64">        User user = store.user(session.username())</span>
+<span class="fc" id="L65">                .orElseThrow(() -&gt; new AccessDeniedException(&quot;Your account no longer exists.&quot;));</span>
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">        if (user.getRole() != session.role()) throw new AccessDeniedException(&quot;Invalid session.&quot;);</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">        if (!user.isActive()) {</span>
+<span class="fc" id="L68">            throw new AccessDeniedException(&quot;Your account is &quot; + user.getAccountStatus().label().toLowerCase()</span>
+                    + &quot;. Please contact the administrator.&quot;);
+        }
+<span class="fc bfc" id="L71" title="All 6 branches covered.">        if (allowed.length &gt; 0 &amp;&amp; Arrays.stream(allowed).noneMatch(r -&gt; r == user.getRole())) {</span>
+<span class="fc" id="L72">            throw new AccessDeniedException(&quot;This action is not available to &quot; + user.getRole().label() + &quot; accounts.&quot;);</span>
+        }
+<span class="fc" id="L74">        return user;</span>
+    }
+
+<span class="fc" id="L77">    public Buyer requireBuyer(Session session) { return (Buyer) require(session, UserRole.BUYER); }</span>
+<span class="fc" id="L78">    public Seller requireSeller(Session session) { return (Seller) require(session, UserRole.SELLER); }</span>
+<span class="fc" id="L79">    public Admin requireAdmin(Session session) { return (Admin) require(session, UserRole.ADMIN); }</span>
+
+    /** Ownership check: a seller may act only on their own listings. */
+    public Listing requireOwnListing(Seller seller, String listingId) {
+<span class="fc" id="L83">        Listing listing = store.listings().get(listingId);</span>
+<span class="pc bpc" id="L84" title="2 of 4 branches missed.">        if (listing == null || listing.getStatus() == ListingStatus.DELETED) {</span>
+<span class="nc" id="L85">            throw new com.hkust.marketplace.services.ServiceException(&quot;This listing no longer exists.&quot;);</span>
+        }
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        if (!listing.getSellerUsername().equals(seller.getUsername())) {</span>
+<span class="fc" id="L88">            throw new AccessDeniedException(&quot;You can only manage your own listings.&quot;);</span>
+        }
+<span class="fc" id="L90">        return listing;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

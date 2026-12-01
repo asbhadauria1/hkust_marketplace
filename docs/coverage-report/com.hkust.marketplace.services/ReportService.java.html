@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReportService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">ReportService.java</span></div><h1>ReportService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.utils.AppConfig;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/** Buyers report listings (Task 1.4); the Admin dismisses reports or removes the listing (Task 3.7). */
+public final class ReportService {
+    private final Services s;
+
+<span class="fc" id="L17">    ReportService(Services s) { this.s = s; }</span>
+
+    public ListingReport report(Session buyer, String listingId, String reason) {
+<span class="fc" id="L20">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L21">        String why = Validate.required(errors, reason, &quot;A reason&quot;, AppConfig.REASON_MAX);</span>
+<span class="fc" id="L22">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L23">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L24">            Listing l = s.store.listings().get(listingId);</span>
+<span class="pc bpc" id="L25" title="1 of 6 branches missed.">            if (l == null || l.getStatus() == ListingStatus.DELETED || l.getStatus() == ListingStatus.REMOVED) {</span>
+<span class="fc" id="L26">                throw new ServiceException(&quot;This listing is no longer available.&quot;);</span>
+            }
+<span class="fc" id="L28">            boolean already = s.store.reports().values().stream()</span>
+<span class="fc bfc" id="L29" title="All 4 branches covered.">                    .anyMatch(r -&gt; r.getListingId().equals(listingId) &amp;&amp; r.getReporterUsername().equals(me.getUsername()));</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">            if (already) throw new ServiceException(&quot;You have already reported this listing.&quot;);</span>
+<span class="fc" id="L31">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L32">            ListingReport r = new ListingReport(s.store.nextId(&quot;P&quot;), listingId, me.getUsername(), why, s.now());</span>
+<span class="fc" id="L33">            s.store.reports().put(r.getId(), r);</span>
+<span class="fc" id="L34">            s.notifications().sendToAdmins(NotificationCategory.REPORT, &quot;Listing reported&quot;,</span>
+<span class="fc" id="L35">                    &quot;\&quot;&quot; + l.getTitle() + &quot;\&quot; was reported by @&quot; + me.getUsername() + &quot;: &quot; + why, RelatedType.LISTING, listingId);</span>
+<span class="fc" id="L36">            return r;</span>
+        });
+    }
+
+    /** True if the buyer has already reported the listing (UC-B04 A2: a listing is reported once per buyer). */
+    public boolean hasReported(Session buyer, String listingId) {
+<span class="fc" id="L42">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L43">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L44">            return s.store.reports().values().stream()</span>
+<span class="pc bpc" id="L45" title="1 of 4 branches missed.">                    .anyMatch(r -&gt; r.getListingId().equals(listingId) &amp;&amp; r.getReporterUsername().equals(me.getUsername()));</span>
+        });
+    }
+
+    /** Open reports on the listing, oldest first, each with its reporter and reason (UC-A07 S4). */
+    public List&lt;ListingReport&gt; openReports(Session admin, String listingId) {
+<span class="fc" id="L51">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L52">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L53">            return s.store.reports().values().stream()</span>
+<span class="pc bpc" id="L54" title="1 of 4 branches missed.">                    .filter(r -&gt; r.getListingId().equals(listingId) &amp;&amp; r.getStatus() == ReportStatus.OPEN)</span>
+<span class="fc" id="L55">                    .sorted(Comparator.comparing(ListingReport::getReportedAt)).toList();</span>
+        });
+    }
+
+    public long openReportCount(Session admin, String listingId) {
+<span class="fc" id="L60">        return openReports(admin, listingId).size();</span>
+    }
+
+    /** Number of open reports per listing id; listings without open reports are left out. */
+    public Map&lt;String, Long&gt; openReportCounts(Session admin) {
+<span class="fc" id="L65">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L66">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L67">            return s.store.reports().values().stream()</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">                    .filter(r -&gt; r.getStatus() == ReportStatus.OPEN)</span>
+<span class="fc" id="L69">                    .collect(Collectors.groupingBy(ListingReport::getListingId, Collectors.counting()));</span>
+        });
+    }
+
+    /** Every report on the listing whatever its status, newest first (its moderation history). */
+    public List&lt;ListingReport&gt; history(Session admin, String listingId) {
+<span class="fc" id="L75">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L76">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L77">            return s.store.reports().values().stream()</span>
+<span class="fc" id="L78">                    .filter(r -&gt; r.getListingId().equals(listingId))</span>
+<span class="fc" id="L79">                    .sorted(Comparator.comparing(ListingReport::getReportedAt).reversed()).toList();</span>
+        });
+    }
+
+    /**
+     * Dismisses the open reports on a listing (the Admin found nothing wrong); the listing stays
+     * as it is. Returns how many reports were dismissed.
+     */
+    public int dismiss(Session admin, String listingId) {
+<span class="fc" id="L88">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L89">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L90">            List&lt;ListingReport&gt; open = s.store.reports().values().stream()</span>
+<span class="pc bpc" id="L91" title="1 of 4 branches missed.">                    .filter(r -&gt; r.getListingId().equals(listingId) &amp;&amp; r.getStatus() == ReportStatus.OPEN)</span>
+<span class="fc" id="L92">                    .toList();</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">            if (open.isEmpty()) throw new ServiceException(&quot;This listing has no open reports.&quot;);</span>
+<span class="fc" id="L94">            open.forEach(r -&gt; r.setStatus(ReportStatus.DISMISSED));</span>
+<span class="fc" id="L95">            return open.size();</span>
+        });
+    }
+
+    /** Open reports on the listing (inside a read or write; no access check). */
+    long openCount(String listingId) {
+<span class="fc" id="L101">        return s.store.reports().values().stream()</span>
+<span class="pc bpc" id="L102" title="1 of 4 branches missed.">                .filter(r -&gt; r.getListingId().equals(listingId) &amp;&amp; r.getStatus() == ReportStatus.OPEN)</span>
+<span class="fc" id="L103">                .count();</span>
+    }
+
+    /** Marks open reports resolved when the listing is removed (inside a write). */
+    void resolveAll(String listingId) {
+<span class="fc" id="L108">        s.store.reports().values().stream()</span>
+<span class="fc bfc" id="L109" title="All 4 branches covered.">                .filter(r -&gt; r.getListingId().equals(listingId) &amp;&amp; r.getStatus() == ReportStatus.OPEN)</span>
+<span class="fc" id="L110">                .forEach(r -&gt; r.setStatus(ReportStatus.RESOLVED));</span>
+<span class="fc" id="L111">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

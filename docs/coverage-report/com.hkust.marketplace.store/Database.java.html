@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Database.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.store</a> &gt; <span class="el_source">Database.java</span></div><h1>Database.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.store;
+
+import org.sqlite.SQLiteConfig;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The SQLite database behind a {@link DataStore}: a file, or a database kept in memory for unit
+ * tests. It reads and writes {@link Rows}; DataStore decides when, inside which transaction.
+ *
+ * &lt;p&gt;Every value reaches SQLite as a bound parameter, never pasted into the SQL, so no text a user
+ * types (a title, a chat message) can change what a statement does.
+ */
+final class Database implements AutoCloseable {
+    /** PRAGMA application_id of a marketplace database (&quot;HKMP&quot;), so another program's database is not mistaken for one. */
+    static final int APPLICATION_ID = 0x484B4D50;
+    /** How long a change waits while another window of the app is saving one. */
+    private static final int BUSY_TIMEOUT_MILLIS = 10_000;
+
+    private final Connection connection;
+
+<span class="fc" id="L31">    private Database(Connection connection) {</span>
+<span class="fc" id="L32">        this.connection = connection;</span>
+<span class="fc" id="L33">    }</span>
+
+    /** Opens the database file (SQLite takes an empty file as a new database). */
+    static Database open(Path file) throws SQLException {
+<span class="fc" id="L37">        return new Database(config().createConnection(&quot;jdbc:sqlite:&quot; + file.toAbsolutePath()));</span>
+    }
+
+    /** A new, empty database that lives in memory only, for unit tests. */
+    static Database inMemory() throws SQLException {
+<span class="fc" id="L42">        return new Database(config().createConnection(&quot;jdbc:sqlite::memory:&quot;));</span>
+    }
+
+    private static SQLiteConfig config() {
+<span class="fc" id="L46">        SQLiteConfig config = new SQLiteConfig();</span>
+<span class="fc" id="L47">        config.enforceForeignKeys(true); // SQLite checks REFERENCES only when asked to, connection by connection</span>
+<span class="fc" id="L48">        config.setBusyTimeout(BUSY_TIMEOUT_MILLIS);</span>
+<span class="fc" id="L49">        return config;</span>
+    }
+
+    // ------------------------------------------------------------------ transactions
+
+    /** Starts a transaction that only reads: it sees one consistent version of the data. */
+<span class="fc" id="L55">    void begin() throws SQLException { execute(&quot;BEGIN&quot;); }</span>
+
+    /**
+     * Starts a transaction that will change the data. It waits while another window is saving, and
+     * from then on no other window can save until this transaction ends.
+     */
+<span class="fc" id="L61">    void beginImmediate() throws SQLException { execute(&quot;BEGIN IMMEDIATE&quot;); }</span>
+
+<span class="fc" id="L63">    void commit() throws SQLException { execute(&quot;COMMIT&quot;); }</span>
+
+    /** Ends the transaction, if one is open, without saving anything it changed. */
+    void rollbackQuietly() {
+        try {
+<span class="pc bpc" id="L68" title="1 of 2 branches missed.">            if (!connection.isClosed()) execute(&quot;ROLLBACK&quot;);</span>
+<span class="fc" id="L69">        } catch (SQLException e) {</span>
+            // no transaction was open (a failed BEGIN), or SQLite already rolled it back
+<span class="fc" id="L71">        }</span>
+<span class="fc" id="L72">    }</span>
+
+    // ------------------------------------------------------------------ what the file holds
+
+    /** True for a new database: no tables yet. */
+<span class="fc bfc" id="L77" title="All 2 branches covered.">    boolean isEmpty() throws SQLException { return number(&quot;SELECT count(*) FROM sqlite_master&quot;) == 0; }</span>
+
+<span class="fc" id="L79">    int applicationId() throws SQLException { return (int) number(&quot;PRAGMA application_id&quot;); }</span>
+
+<span class="fc" id="L81">    int schemaVersion() throws SQLException { return (int) number(&quot;PRAGMA user_version&quot;); }</span>
+
+    /**
+     * A number that changes each time another connection (another window of the app) commits a
+     * change to the database; this connection's own commits leave it as it is.
+     */
+<span class="fc" id="L87">    long dataVersion() throws SQLException { return number(&quot;PRAGMA data_version&quot;); }</span>
+
+    /** Creates the tables of {@code db/schema.sql} and marks the database with its version (call inside a transaction). */
+    void createSchema(int version) throws SQLException {
+<span class="fc" id="L91">        try (Statement s = connection.createStatement()) {</span>
+<span class="fc" id="L92">            s.executeUpdate(schemaSql()); // the driver runs every statement of the script</span>
+<span class="fc" id="L93">            s.executeUpdate(&quot;PRAGMA application_id = &quot; + APPLICATION_ID);</span>
+<span class="fc" id="L94">            s.executeUpdate(&quot;PRAGMA user_version = &quot; + version);</span>
+        }
+<span class="fc" id="L96">    }</span>
+
+    private static String schemaSql() {
+<span class="fc" id="L99">        try (InputStream in = Database.class.getResourceAsStream(&quot;/db/schema.sql&quot;)) {</span>
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">            if (in == null) throw new IllegalStateException(&quot;db/schema.sql is missing from the application&quot;);</span>
+<span class="fc" id="L101">            return new String(in.readAllBytes(), StandardCharsets.UTF_8);</span>
+<span class="nc" id="L102">        } catch (IOException e) {</span>
+<span class="nc" id="L103">            throw new IllegalStateException(&quot;db/schema.sql could not be read&quot;, e);</span>
+        }
+    }
+
+    // ------------------------------------------------------------------ rows
+
+    /** Reads every row of every table, in the order the rows were added. */
+    Rows readAll() throws SQLException {
+<span class="fc" id="L111">        Rows rows = new Rows();</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        for (Table table : Table.values()) {</span>
+<span class="fc" id="L113">            try (Statement s = connection.createStatement(); ResultSet rs = s.executeQuery(table.selectSql())) {</span>
+<span class="fc" id="L114">                int n = table.columns().size();</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">                while (rs.next()) {</span>
+<span class="fc" id="L116">                    List&lt;Object&gt; row = new ArrayList&lt;&gt;(n);</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">                    for (int i = 1; i &lt;= n; i++) row.add(plain(table, rs.getObject(i)));</span>
+<span class="fc" id="L118">                    rows.add(table, row);</span>
+<span class="fc" id="L119">                }</span>
+            }
+        }
+<span class="fc" id="L122">        return rows;</span>
+    }
+
+    /** A value read from a column: text as a String, an integer as a Long. */
+    private static Object plain(Table table, Object v) {
+<span class="pc bpc" id="L127" title="2 of 5 branches missed.">        return switch (v) {</span>
+<span class="fc" id="L128">            case null -&gt; null;</span>
+<span class="fc" id="L129">            case String s -&gt; s;</span>
+<span class="fc" id="L130">            case Integer i -&gt; (long) i;</span>
+<span class="nc" id="L131">            case Long l -&gt; l;</span>
+<span class="nc" id="L132">            default -&gt; throw new IllegalArgumentException(table.sqlName() + &quot; holds a value of an unexpected type (&quot;</span>
+<span class="nc" id="L133">                    + v.getClass().getSimpleName() + &quot;)&quot;);</span>
+        };
+    }
+
+    /**
+     * Writes what changed from {@code before} (the rows the database holds) to {@code after}: removes
+     * the rows that are gone, then adds or alters the rows that are new or different. Rows that did
+     * not change are not written. Call inside a transaction, which commits or undoes all of it.
+     */
+    void save(Rows before, Rows after) throws SQLException {
+<span class="fc" id="L143">        Table[] tables = Table.values();</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        for (int i = tables.length - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L145">            Map&lt;List&lt;Object&gt;, List&lt;Object&gt;&gt; now = after.of(tables[i]);</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">            List&lt;List&lt;Object&gt;&gt; gone = before.of(tables[i]).keySet().stream().filter(key -&gt; !now.containsKey(key)).toList();</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">            if (!gone.isEmpty()) run(tables[i].deleteSql(), gone);</span>
+        }
+<span class="fc bfc" id="L149" title="All 2 branches covered.">        for (Table table : tables) {</span>
+<span class="fc" id="L150">            Map&lt;List&lt;Object&gt;, List&lt;Object&gt;&gt; then = before.of(table);</span>
+<span class="fc" id="L151">            List&lt;List&lt;Object&gt;&gt; changed = after.of(table).entrySet().stream()</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">                    .filter(e -&gt; !e.getValue().equals(then.get(e.getKey()))).map(Map.Entry::getValue).toList();</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            if (!changed.isEmpty()) run(table.upsertSql(), changed);</span>
+        }
+<span class="fc" id="L155">    }</span>
+
+    /** Runs a statement once for each list of values, bound to its parameters in order. */
+    private void run(String sql, List&lt;List&lt;Object&gt;&gt; valueLists) throws SQLException {
+<span class="fc" id="L159">        try (PreparedStatement ps = connection.prepareStatement(sql)) {</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">            for (List&lt;Object&gt; values : valueLists) {</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">                for (int i = 0; i &lt; values.size(); i++) {</span>
+<span class="fc" id="L162">                    Object v = values.get(i);</span>
+<span class="fc bfc" id="L163" title="All 2 branches covered.">                    if (v == null) ps.setNull(i + 1, Types.NULL);</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">                    else if (v instanceof Long l) ps.setLong(i + 1, l);</span>
+<span class="fc" id="L165">                    else ps.setString(i + 1, (String) v);</span>
+                }
+<span class="fc" id="L167">                ps.addBatch();</span>
+<span class="fc" id="L168">            }</span>
+<span class="fc" id="L169">            ps.executeBatch();</span>
+        }
+<span class="fc" id="L171">    }</span>
+
+    // ------------------------------------------------------------------ errors
+
+    /** True if SQLite found that the file is not a database or is damaged. */
+    static boolean isDamaged(SQLException e) {
+<span class="pc bpc" id="L177" title="3 of 4 branches missed.">        return code(e) == SQLiteErrorCode.SQLITE_NOTADB || code(e) == SQLiteErrorCode.SQLITE_CORRUPT;</span>
+    }
+
+    /**
+     * True if the error says what the file holds (it is not a marketplace database of this version)
+     * rather than that it could not be reached: damage, or tables and columns the statements do not
+     * find.
+     */
+    static boolean isAboutTheContent(SQLException e) {
+<span class="pc bpc" id="L186" title="5 of 6 branches missed.">        return isDamaged(e) || code(e) == SQLiteErrorCode.SQLITE_ERROR || code(e) == SQLiteErrorCode.SQLITE_MISMATCH;</span>
+    }
+
+    /** The primary result code (SQLITE_CONSTRAINT for SQLITE_CONSTRAINT_FOREIGNKEY, say), or null for other errors. */
+    private static SQLiteErrorCode code(SQLException e) {
+<span class="pc bpc" id="L191" title="1 of 2 branches missed.">        return e instanceof SQLiteException s ? SQLiteErrorCode.getErrorCode(s.getResultCode().code &amp; 0xFF) : null;</span>
+    }
+
+    private void execute(String sql) throws SQLException {
+<span class="fc" id="L195">        try (Statement s = connection.createStatement()) {</span>
+<span class="fc" id="L196">            s.execute(sql);</span>
+        }
+<span class="fc" id="L198">    }</span>
+
+    private long number(String sql) throws SQLException {
+<span class="fc" id="L201">        try (Statement s = connection.createStatement(); ResultSet rs = s.executeQuery(sql)) {</span>
+<span class="fc" id="L202">            rs.next();</span>
+<span class="fc" id="L203">            return rs.getLong(1);</span>
+        }
+    }
+
+    @Override public void close() {
+        try {
+<span class="fc" id="L209">            connection.close();</span>
+<span class="nc" id="L210">        } catch (SQLException e) {</span>
+<span class="nc" id="L211">            System.err.println(&quot;[Database] Could not close the database: &quot; + e);</span>
+<span class="fc" id="L212">        }</span>
+<span class="fc" id="L213">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

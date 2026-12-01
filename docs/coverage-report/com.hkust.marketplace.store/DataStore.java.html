@@ -1,0 +1,481 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DataStore.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.store</a> &gt; <span class="el_source">DataStore.java</span></div><h1>DataStore.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.store;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.services.ServiceException;
+
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.util.*;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
+
+/**
+ * All marketplace data: an SQLite database ({@code db/schema.sql}), and the working copy of its
+ * tables that the services read and change.
+ *
+ * &lt;p&gt;Every read and every change goes through {@link #read} / {@link #write}, which hold one fair
+ * lock, so concurrent actions (two buyers claiming the same item, the deadline timer, the UI thread)
+ * are serialised and each operation re-checks state under the lock: only the first claim succeeds.
+ *
+ * &lt;p&gt;Each change is one database transaction. When the change is done, the rows it added, altered or
+ * removed are written and committed together; rows it did not touch are not written. If the change
+ * fails part-way, or the database refuses its rows (a reference to a record that does not exist, a
+ * full disk...), nothing is committed and the tables go back to exactly how they were, and a refused
+ * save is reported as a ServiceException whose message the screens show. A change that changes
+ * nothing writes nothing. A write made inside another write is part of it: the outer write saves or
+ * undoes both.
+ *
+ * &lt;p&gt;Several windows of the app may use the same database at once (a buyer in one, a seller in
+ * another). A change starts with {@code BEGIN IMMEDIATE}, which waits while another window is saving
+ * and keeps the others from saving until this change is committed, and then reads the tables again if
+ * another window saved since this store last read them ({@code PRAGMA data_version}). So a window
+ * always acts on the latest data and no window's change overwrites another's: of two buyers claiming
+ * the same giveaway in two windows, only the first succeeds.
+ *
+ * &lt;p&gt;Stored data is protected in four ways. Passwords are kept only as salted PBKDF2 hashes
+ * ({@code security.PasswordHasher}). The database file, the journal SQLite keeps beside it while it
+ * saves, and the photos are private to the computer account running the app ({@link PrivateFiles}).
+ * Every value reaches SQLite as a bound parameter, never as part of the SQL ({@link Database}). And a
+ * file that is not a marketplace database this version can read (damaged, another program's, another
+ * version's) is never read as one: it is set aside as {@code &lt;name&gt;.bak}.
+ */
+public final class DataStore implements AutoCloseable {
+    /**
+     * The version of {@code db/schema.sql}, kept in the database ({@code PRAGMA user_version}). Bump
+     * it when the tables change; a database of another version is then set aside and a new one
+     * created with the demo data.
+     */
+    static final int SCHEMA_VERSION = 1;
+
+    private static final String NOT_SAVED = &quot;Your change could not be saved, so it was not made. Please try again.&quot;;
+    private static final String NOT_READ = &quot;The marketplace data could not be read. Please try again.&quot;;
+
+    /** The working copy of the tables: each a map from a record's key to the record, in the order records were added. */
+<span class="fc" id="L60">    static final class Tables {</span>
+<span class="fc" id="L61">        final LinkedHashMap&lt;String, User&gt; users = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L62">        final LinkedHashMap&lt;String, Listing&gt; listings = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L63">        final LinkedHashMap&lt;String, DealRequest&gt; requests = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L64">        final LinkedHashMap&lt;String, Deal&gt; deals = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L65">        final LinkedHashMap&lt;String, Review&gt; reviews = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L66">        final LinkedHashMap&lt;String, ChatThread&gt; threads = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L67">        final LinkedHashMap&lt;String, ChatMessage&gt; messages = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L68">        final LinkedHashMap&lt;String, Notification&gt; notifications = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L69">        final LinkedHashMap&lt;String, ListingReport&gt; reports = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L70">        final HashMap&lt;String, Long&gt; idCounters = new HashMap&lt;&gt;();</span>
+    }
+
+    /** The file holds something other than a marketplace database this version of the app can read. */
+    private static final class Unreadable extends Exception {
+<span class="fc" id="L75">        Unreadable(String message) { super(message); }</span>
+    }
+
+<span class="fc" id="L78">    private final ReentrantLock lock = new ReentrantLock(true);</span>
+    private final Path file; // null = a database in memory (tests)
+    private final Clock clock;
+    // The fields below are guarded by lock.
+    private Database db;
+    private Tables t;
+    /** The rows as the database holds them: what this store last read from it or committed to it. */
+    private Rows saved;
+    /** {@code PRAGMA data_version} when this store last read the database: another window's commit changes it. */
+    private long seenVersion;
+    /** The database file this store has open, to notice it being deleted or replaced; null where files have no key. */
+    private Object fileKey;
+    /** Above zero while a write runs; a write made inside it is part of that change. */
+    private int writeDepth;
+    private boolean closed;
+
+<span class="fc" id="L94">    private DataStore(Path file, Clock clock) {</span>
+<span class="fc" id="L95">        this.file = file;</span>
+<span class="fc" id="L96">        this.clock = clock;</span>
+<span class="fc" id="L97">    }</span>
+
+    /**
+     * Opens the database in {@code file}, or creates it with the demo data. A file that is not a
+     * marketplace database this version can read is set aside as {@code &lt;name&gt;.bak}, and a new
+     * database with the demo data takes its place. Throws IllegalStateException if no database can
+     * be opened there at all (a folder the account may not write to, say).
+     */
+    public static DataStore open(Path file, Clock clock) {
+<span class="fc" id="L106">        DataStore store = new DataStore(file, clock);</span>
+<span class="fc" id="L107">        store.lock.lock();</span>
+        try {
+            try {
+<span class="fc" id="L110">                store.connect(null);</span>
+<span class="fc" id="L111">            } catch (Unreadable e) {</span>
+<span class="fc" id="L112">                System.err.println(&quot;[DataStore] &quot; + file + &quot; &quot; + e.getMessage() + &quot;. It is set aside as &quot;</span>
+<span class="fc" id="L113">                        + backup(file).getFileName() + &quot;, and the app starts with the demo data.&quot;);</span>
+<span class="fc" id="L114">                store.disconnect();</span>
+<span class="fc" id="L115">                store.setAside();</span>
+<span class="fc" id="L116">                store.connect(null);</span>
+<span class="fc" id="L117">            }</span>
+<span class="fc" id="L118">            return store;</span>
+<span class="fc" id="L119">        } catch (Unreadable | IOException | SQLException | RuntimeException e) {</span>
+<span class="fc" id="L120">            store.disconnect();</span>
+<span class="fc" id="L121">            throw new IllegalStateException(&quot;The marketplace database &quot; + file + &quot; could not be opened: &quot;</span>
+<span class="fc" id="L122">                    + e.getMessage(), e);</span>
+        } finally {
+<span class="fc" id="L124">            store.lock.unlock();</span>
+        }
+    }
+
+    /** A store whose database is kept in memory only, never on disk (for unit tests). */
+    public static DataStore inMemory(Clock clock, boolean seed) {
+<span class="fc" id="L130">        DataStore store = new DataStore(null, clock);</span>
+        try {
+<span class="fc" id="L132">            store.db = Database.inMemory();</span>
+<span class="fc" id="L133">            store.db.beginImmediate();</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">            store.create(seed ? null : new Tables());</span>
+<span class="fc" id="L135">            store.db.commit();</span>
+<span class="nc" id="L136">        } catch (SQLException e) {</span>
+<span class="nc" id="L137">            throw new IllegalStateException(&quot;The database in memory could not be created: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L138">        }</span>
+<span class="fc" id="L139">        return store;</span>
+    }
+
+    /** Closes the database (when the app exits). The store cannot be used afterwards. */
+    @Override public void close() {
+<span class="fc" id="L144">        lock.lock();</span>
+        try {
+<span class="fc" id="L146">            closed = true;</span>
+<span class="fc" id="L147">            disconnect();</span>
+        } finally {
+<span class="fc" id="L149">            lock.unlock();</span>
+        }
+<span class="fc" id="L151">    }</span>
+
+    // ------------------------------------------------------------------ reading and changing
+
+    /** Runs a read-only query under the store lock, on the latest data saved by any window. */
+    public &lt;T&gt; T read(Supplier&lt;T&gt; query) {
+<span class="fc" id="L157">        lock.lock();</span>
+        try {
+<span class="fc" id="L159">            requireOpen();</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">            if (lock.getHoldCount() == 1) refresh(); // the outermost read or write brings the data up to date</span>
+<span class="fc" id="L161">            return query.get();</span>
+        } finally {
+<span class="fc" id="L163">            lock.unlock();</span>
+        }
+    }
+
+    /**
+     * Runs a change under the store lock, on the latest data saved by any window, and saves the rows
+     * it changed in one transaction. If the change throws, anything it had already changed is undone;
+     * if the database refuses the rows, the change is undone and a ServiceException says so.
+     */
+    public &lt;T&gt; T write(Supplier&lt;T&gt; change) {
+<span class="fc" id="L173">        lock.lock();</span>
+        try {
+<span class="fc" id="L175">            requireOpen();</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">            if (writeDepth &gt; 0) return change.get(); // part of the running write, which saves or undoes it all</span>
+<span class="fc" id="L177">            writeDepth++;</span>
+            try {
+<span class="fc" id="L179">                return commitChange(change);</span>
+            } finally {
+<span class="fc" id="L181">                writeDepth--;</span>
+            }
+        } finally {
+<span class="fc" id="L184">            lock.unlock();</span>
+        }
+    }
+
+    public void write(Runnable change) {
+<span class="fc" id="L189">        write(() -&gt; {</span>
+<span class="fc" id="L190">            change.run();</span>
+<span class="fc" id="L191">            return null;</span>
+        });
+<span class="fc" id="L193">    }</span>
+
+    private &lt;T&gt; T commitChange(Supplier&lt;T&gt; change) {
+<span class="pc bpc" id="L196" title="1 of 2 branches missed.">        boolean outermost = lock.getHoldCount() == 1;</span>
+<span class="pc bpc" id="L197" title="1 of 2 branches missed.">        if (outermost) refresh();</span>
+        try {
+<span class="fc" id="L199">            db.beginImmediate();</span>
+<span class="nc" id="L200">        } catch (SQLException e) {</span>
+<span class="nc" id="L201">            throw new ServiceException(NOT_SAVED + &quot; (&quot; + e.getMessage() + &quot;)&quot;);</span>
+<span class="fc" id="L202">        }</span>
+        T result;
+        Rows after;
+        try {
+<span class="pc bpc" id="L206" title="1 of 4 branches missed.">            if (outermost &amp;&amp; file != null) reloadIfChanged(true); // another window may have saved since refresh()</span>
+<span class="fc" id="L207">            result = change.get();</span>
+<span class="fc" id="L208">            after = Rows.of(t);</span>
+<span class="nc" id="L209">        } catch (SQLException | Unreadable e) {</span>
+<span class="nc" id="L210">            db.rollbackQuietly();</span>
+<span class="nc" id="L211">            throw new ServiceException(NOT_READ + &quot; (&quot; + e.getMessage() + &quot;)&quot;);</span>
+<span class="fc" id="L212">        } catch (RuntimeException e) {</span>
+<span class="fc" id="L213">            db.rollbackQuietly();</span>
+<span class="fc" id="L214">            undoIfChanged();</span>
+<span class="fc" id="L215">            throw e;</span>
+<span class="fc" id="L216">        }</span>
+        try {
+<span class="fc" id="L218">            db.save(saved, after);</span>
+<span class="fc" id="L219">            db.commit();</span>
+<span class="fc" id="L220">        } catch (SQLException e) {</span>
+<span class="fc" id="L221">            db.rollbackQuietly();</span>
+<span class="fc" id="L222">            undoIfChanged();</span>
+<span class="fc" id="L223">            throw new ServiceException(NOT_SAVED + &quot; (&quot; + e.getMessage() + &quot;)&quot;);</span>
+<span class="fc" id="L224">        }</span>
+<span class="fc" id="L225">        saved = after;</span>
+<span class="fc" id="L226">        return result;</span>
+    }
+
+    /**
+     * Undoes a change that failed: builds the tables again from the rows the database holds. After a
+     * change that changed nothing the tables are left alone, so the records screens hold stay current.
+     */
+    private void undoIfChanged() {
+        boolean changed;
+        try {
+<span class="fc bfc" id="L236" title="All 2 branches covered.">            changed = !Rows.of(t).equals(saved);</span>
+<span class="nc" id="L237">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L238">            changed = true; // the tables could not even be turned into rows</span>
+<span class="fc" id="L239">        }</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (changed) t = saved.toTables();</span>
+<span class="fc" id="L241">    }</span>
+
+    /**
+     * Reads the database again if another window of the app saved a change since this store last
+     * read or wrote it. Returns true if it did, so open screens can show the new data.
+     */
+    public boolean syncFromDisk() {
+<span class="fc" id="L248">        lock.lock();</span>
+        try {
+<span class="fc" id="L250">            requireOpen();</span>
+<span class="pc bpc" id="L251" title="1 of 4 branches missed.">            return lock.getHoldCount() == 1 &amp;&amp; refresh();</span>
+        } finally {
+<span class="fc" id="L253">            lock.unlock();</span>
+        }
+    }
+
+    /** Discards all data and restores the demo seed data. */
+    public void resetToSeed() {
+<span class="fc" id="L259">        write(() -&gt; {</span>
+<span class="fc" id="L260">            t = new Tables();</span>
+<span class="fc" id="L261">            SeedData.populate(this, clock);</span>
+<span class="fc" id="L262">        });</span>
+<span class="fc" id="L263">    }</span>
+
+    /**
+     * Discards all data and keeps only the admin account, with its seeded password: an empty
+     * marketplace, to test the app from scratch. Keys start again from the first (L1001...).
+     */
+    public void resetToEmpty() {
+<span class="fc" id="L270">        write(() -&gt; {</span>
+<span class="fc" id="L271">            t = new Tables();</span>
+<span class="fc" id="L272">            SeedData.populateAdminOnly(this, clock);</span>
+<span class="fc" id="L273">        });</span>
+<span class="fc" id="L274">    }</span>
+
+    private void requireOpen() {
+<span class="fc bfc" id="L277" title="All 2 branches covered.">        if (closed) throw new IllegalStateException(&quot;The marketplace data is closed.&quot;);</span>
+<span class="fc" id="L278">    }</span>
+
+    // ------------------------------------------------------------------ tables (use only inside read/write)
+
+<span class="fc" id="L282">    public Map&lt;String, User&gt; users() { return t.users; }</span>
+<span class="fc" id="L283">    public Map&lt;String, Listing&gt; listings() { return t.listings; }</span>
+<span class="fc" id="L284">    public Map&lt;String, DealRequest&gt; requests() { return t.requests; }</span>
+<span class="fc" id="L285">    public Map&lt;String, Deal&gt; deals() { return t.deals; }</span>
+<span class="fc" id="L286">    public Map&lt;String, Review&gt; reviews() { return t.reviews; }</span>
+<span class="fc" id="L287">    public Map&lt;String, ChatThread&gt; threads() { return t.threads; }</span>
+<span class="fc" id="L288">    public Map&lt;String, ChatMessage&gt; messages() { return t.messages; }</span>
+<span class="fc" id="L289">    public Map&lt;String, Notification&gt; notifications() { return t.notifications; }</span>
+<span class="fc" id="L290">    public Map&lt;String, ListingReport&gt; reports() { return t.reports; }</span>
+
+    /** Next id for a table, e.g. nextId(&quot;L&quot;) -&gt; &quot;L1001&quot;. */
+    public String nextId(String prefix) {
+<span class="fc" id="L294">        long next = t.idCounters.merge(prefix, 1L, Long::sum);</span>
+<span class="fc" id="L295">        return prefix + (1000 + next);</span>
+    }
+
+    public Optional&lt;User&gt; user(String username) {
+<span class="pc bpc" id="L299" title="1 of 2 branches missed.">        return username == null ? Optional.empty()</span>
+<span class="fc" id="L300">                : Optional.ofNullable(t.users.get(username.toLowerCase(Locale.ROOT)));</span>
+    }
+
+<span class="fc" id="L303">    public Clock clock() { return clock; }</span>
+
+    /** Every record as the rows of the database tables that hold it (for the tests of this package). */
+    Rows rows() {
+<span class="fc" id="L307">        return read(() -&gt; Rows.of(t));</span>
+    }
+
+    /**
+     * Where the demo data's photos go: the {@code photos} folder beside the database file, which is
+     * the folder the app's Services use; null for a store kept only in memory.
+     */
+    Path seedPhotoDir() {
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        return file == null ? null : file.toAbsolutePath().resolveSibling(&quot;photos&quot;);</span>
+    }
+
+    // ------------------------------------------------------------------ the database file
+
+    /**
+     * Opens the database file, creating the file if there is none. A new or empty database gets the
+     * tables, filled with {@code fresh}'s records (the demo data when fresh is null); otherwise the
+     * tables are read from it. Throws Unreadable if the file holds anything else.
+     */
+    private void connect(Tables fresh) throws Unreadable, IOException, SQLException {
+<span class="fc" id="L326">        PrivateFiles.createFolders(file.toAbsolutePath().getParent());</span>
+        try {
+<span class="fc" id="L328">            PrivateFiles.createFile(file); // SQLite takes an empty file as a new database</span>
+<span class="fc" id="L329">        } catch (FileAlreadyExistsException e) {</span>
+            // A file saved by an older version, or copied in, may be readable by other accounts.
+            // (Anything else there, a folder say, is left as it is; SQLite then cannot open it.)
+<span class="pc bpc" id="L332" title="1 of 2 branches missed.">            if (Files.isRegularFile(file)) PrivateFiles.restrict(file);</span>
+<span class="fc" id="L333">        }</span>
+<span class="fc" id="L334">        db = Database.open(file);</span>
+<span class="fc" id="L335">        fileKey = fileKey(file);</span>
+        try {
+<span class="fc" id="L337">            db.beginImmediate(); // one window at a time creates the tables of a new database</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">            if (db.isEmpty()) create(fresh);</span>
+<span class="fc" id="L339">            else load();</span>
+<span class="fc" id="L340">            db.commit();</span>
+<span class="fc" id="L341">            seenVersion = db.dataVersion();</span>
+<span class="fc" id="L342">        } catch (SQLException e) {</span>
+<span class="fc" id="L343">            db.rollbackQuietly();</span>
+<span class="pc bpc" id="L344" title="1 of 2 branches missed.">            if (Database.isAboutTheContent(e)) throw new Unreadable(&quot;is not a database the app can read (&quot; + e.getMessage() + &quot;)&quot;);</span>
+<span class="nc" id="L345">            throw e;</span>
+<span class="fc" id="L346">        } catch (Unreadable | RuntimeException e) {</span>
+<span class="fc" id="L347">            db.rollbackQuietly();</span>
+<span class="fc" id="L348">            throw e;</span>
+<span class="fc" id="L349">        }</span>
+<span class="fc" id="L350">    }</span>
+
+    /** Creates the tables in a new, empty database and fills them (call inside a write transaction). */
+    private void create(Tables fresh) throws SQLException {
+<span class="fc" id="L354">        db.createSchema(SCHEMA_VERSION);</span>
+<span class="fc bfc" id="L355" title="All 2 branches covered.">        if (fresh != null) {</span>
+<span class="fc" id="L356">            t = fresh;</span>
+        } else {
+<span class="fc" id="L358">            t = new Tables();</span>
+<span class="fc" id="L359">            SeedData.populate(this, clock);</span>
+        }
+<span class="fc" id="L361">        Rows rows = Rows.of(t);</span>
+<span class="fc" id="L362">        db.save(new Rows(), rows);</span>
+<span class="fc" id="L363">        saved = rows;</span>
+<span class="fc" id="L364">    }</span>
+
+    /** Reads the tables (call inside a transaction). Throws Unreadable unless this is a marketplace database of this version. */
+    private void load() throws Unreadable, SQLException {
+<span class="fc bfc" id="L368" title="All 2 branches covered.">        if (db.applicationId() != Database.APPLICATION_ID) throw new Unreadable(&quot;is not a marketplace database&quot;);</span>
+<span class="fc" id="L369">        int version = db.schemaVersion();</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (version != SCHEMA_VERSION) {</span>
+<span class="fc" id="L371">            throw new Unreadable(&quot;holds version &quot; + version + &quot; of the tables, not version &quot; + SCHEMA_VERSION);</span>
+        }
+        Tables tables;
+        Rows rows;
+        try {
+<span class="fc" id="L376">            tables = db.readAll().toTables();</span>
+<span class="fc" id="L377">            rows = Rows.of(tables);</span>
+<span class="fc" id="L378">        } catch (RuntimeException e) {</span>
+<span class="fc" id="L379">            throw new Unreadable(&quot;holds a value the app cannot read (&quot; + e.getMessage() + &quot;)&quot;);</span>
+<span class="fc" id="L380">        }</span>
+<span class="fc" id="L381">        t = tables;</span>
+<span class="fc" id="L382">        saved = rows;</span>
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Brings the tables up to date before an operation (call holding the lock, outside a
+     * transaction): they are read again if another window saved since this store last read or wrote
+     * the database. If the database file was deleted, replaced or damaged while the app was running,
+     * the file now at the path is used if it is a marketplace database (one another window made, say);
+     * otherwise it is set aside and a new database gets this store's tables. Returns true if the
+     * tables changed.
+     */
+    private boolean refresh() {
+<span class="fc bfc" id="L394" title="All 2 branches covered.">        if (file == null) return false; // in memory: no other window can change it</span>
+        try {
+<span class="pc bpc" id="L396" title="1 of 4 branches missed.">            if (db == null || fileMoved()) return reconnect();</span>
+            try {
+<span class="fc" id="L398">                return reloadIfChanged(false);</span>
+<span class="fc" id="L399">            } catch (SQLException e) {</span>
+<span class="pc bpc" id="L400" title="1 of 2 branches missed.">                if (!Database.isDamaged(e)) throw e;</span>
+<span class="fc" id="L401">                return reconnect();</span>
+            }
+<span class="nc" id="L403">        } catch (Unreadable | IOException | SQLException e) {</span>
+<span class="nc" id="L404">            throw new ServiceException(NOT_READ + &quot; (&quot; + e.getMessage() + &quot;)&quot;);</span>
+        }
+    }
+
+    /** Reads the tables again if another window committed a change since this store last read the database. */
+    private boolean reloadIfChanged(boolean inTransaction) throws Unreadable, SQLException {
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        if (db.dataVersion() == seenVersion) return false;</span>
+<span class="pc bpc" id="L411" title="1 of 2 branches missed.">        if (!inTransaction) db.begin(); // the tables are read as one consistent version</span>
+        try {
+<span class="fc" id="L413">            load();</span>
+<span class="fc" id="L414">            seenVersion = db.dataVersion();</span>
+<span class="pc bpc" id="L415" title="1 of 2 branches missed.">            if (!inTransaction) db.commit();</span>
+<span class="nc" id="L416">        } catch (Unreadable | SQLException | RuntimeException e) {</span>
+<span class="nc bnc" id="L417" title="All 2 branches missed.">            if (!inTransaction) db.rollbackQuietly();</span>
+<span class="nc" id="L418">            throw e;</span>
+<span class="fc" id="L419">        }</span>
+<span class="fc" id="L420">        return true;</span>
+    }
+
+    /** Opens the file now at the database's path (see {@link #refresh}). Returns true if the tables changed. */
+    private boolean reconnect() throws Unreadable, IOException, SQLException {
+<span class="fc" id="L425">        Tables mine = t;</span>
+<span class="fc" id="L426">        disconnect();</span>
+        try {
+<span class="fc" id="L428">            connect(mine);</span>
+<span class="fc" id="L429">        } catch (Unreadable e) {</span>
+<span class="fc" id="L430">            System.err.println(&quot;[DataStore] &quot; + file + &quot; &quot; + e.getMessage() + &quot;. It is set aside as &quot;</span>
+<span class="fc" id="L431">                    + backup(file).getFileName() + &quot;, and this window's data is saved in a new database.&quot;);</span>
+<span class="fc" id="L432">            disconnect();</span>
+<span class="fc" id="L433">            setAside();</span>
+<span class="fc" id="L434">            connect(mine);</span>
+<span class="fc" id="L435">        }</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">        return t != mine;</span>
+    }
+
+    /** True if the database file this store has open is no longer at its path: deleted, or replaced by another file. */
+    private boolean fileMoved() {
+<span class="fc bfc" id="L441" title="All 2 branches covered.">        if (Files.notExists(file)) return true;</span>
+<span class="pc bpc" id="L442" title="1 of 4 branches missed.">        return fileKey != null &amp;&amp; !fileKey.equals(fileKey(file));</span>
+    }
+
+    private static Object fileKey(Path file) {
+        try {
+<span class="fc" id="L447">            return Files.readAttributes(file, BasicFileAttributes.class).fileKey();</span>
+<span class="nc" id="L448">        } catch (IOException e) {</span>
+<span class="nc" id="L449">            return null;</span>
+        }
+    }
+
+    private void disconnect() {
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        if (db != null) db.close();</span>
+<span class="fc" id="L455">        db = null;</span>
+<span class="fc" id="L456">    }</span>
+
+    /**
+     * Moves the database file out of the way, to {@code &lt;name&gt;.bak}. A journal SQLite left beside it
+     * goes with it (SQLite would otherwise apply it to the new database in its place).
+     */
+    private void setAside() throws IOException {
+<span class="fc" id="L463">        Path backup = backup(file);</span>
+<span class="pc bpc" id="L464" title="1 of 2 branches missed.">        if (Files.exists(file)) {</span>
+<span class="fc" id="L465">            Files.move(file, backup, StandardCopyOption.REPLACE_EXISTING);</span>
+<span class="fc" id="L466">            PrivateFiles.restrict(backup);</span>
+        }
+<span class="fc bfc" id="L468" title="All 2 branches covered.">        for (String suffix : List.of(&quot;-journal&quot;, &quot;-wal&quot;)) {</span>
+<span class="fc" id="L469">            Path left = file.resolveSibling(file.getFileName() + suffix);</span>
+<span class="pc bpc" id="L470" title="1 of 2 branches missed.">            if (Files.exists(left)) {</span>
+<span class="nc" id="L471">                Files.move(left, backup.resolveSibling(backup.getFileName() + suffix), StandardCopyOption.REPLACE_EXISTING);</span>
+            }
+<span class="fc" id="L473">        }</span>
+<span class="fc" id="L474">        Files.deleteIfExists(file.resolveSibling(file.getFileName() + &quot;-shm&quot;));</span>
+<span class="fc" id="L475">    }</span>
+
+    private static Path backup(Path file) {
+<span class="fc" id="L478">        return file.resolveSibling(file.getFileName() + &quot;.bak&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

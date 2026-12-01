@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Validate.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">Validate.java</span></div><h1>Validate.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.utils.AppConfig;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/** Input checks shared by the services. Each method adds a readable message to {@code errors}. */
+final class Validate {
+<span class="fc" id="L11">    private static final Pattern USERNAME = Pattern.compile(&quot;[A-Za-z0-9._@-]+&quot;);</span>
+
+    private Validate() { }
+
+    /** Trimmed text that must be present and at most {@code max} characters; null if invalid. */
+    static String required(List&lt;String&gt; errors, String value, String field, int max) {
+<span class="fc bfc" id="L17" title="All 2 branches covered.">        String v = value == null ? &quot;&quot; : value.trim();</span>
+<span class="fc bfc" id="L18" title="All 2 branches covered.">        if (v.isEmpty()) {</span>
+<span class="fc" id="L19">            errors.add(field + &quot; is required.&quot;);</span>
+<span class="fc" id="L20">            return null;</span>
+        }
+<span class="pc bpc" id="L22" title="1 of 2 branches missed.">        if (v.length() &gt; max) {</span>
+<span class="nc" id="L23">            errors.add(field + &quot; must be at most &quot; + max + &quot; characters.&quot;);</span>
+<span class="nc" id="L24">            return null;</span>
+        }
+<span class="fc" id="L26">        return v;</span>
+    }
+
+    /** Trimmed optional text (null when blank) of at most {@code max} characters. */
+    static String optional(List&lt;String&gt; errors, String value, String field, int max) {
+<span class="fc bfc" id="L31" title="All 2 branches covered.">        String v = value == null ? &quot;&quot; : value.trim();</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">        if (v.length() &gt; max) errors.add(field + &quot; must be at most &quot; + max + &quot; characters.&quot;);</span>
+<span class="fc bfc" id="L33" title="All 2 branches covered.">        return v.isEmpty() ? null : v;</span>
+    }
+
+    static String username(List&lt;String&gt; errors, String value) {
+<span class="pc bpc" id="L37" title="1 of 2 branches missed.">        String v = value == null ? &quot;&quot; : value.trim();</span>
+<span class="pc bpc" id="L38" title="1 of 2 branches missed.">        if (v.isEmpty()) {</span>
+<span class="nc" id="L39">            errors.add(&quot;Username is required.&quot;);</span>
+<span class="pc bpc" id="L40" title="1 of 4 branches missed.">        } else if (v.length() &lt; AppConfig.USERNAME_MIN || v.length() &gt; AppConfig.USERNAME_MAX) {</span>
+<span class="fc" id="L41">            errors.add(&quot;Username must be &quot; + AppConfig.USERNAME_MIN + &quot;–&quot; + AppConfig.USERNAME_MAX + &quot; characters.&quot;);</span>
+<span class="fc bfc" id="L42" title="All 2 branches covered.">        } else if (!USERNAME.matcher(v).matches()) {</span>
+<span class="fc" id="L43">            errors.add(&quot;Username may only contain letters, digits and . _ @ -&quot;);</span>
+        }
+<span class="fc" id="L45">        return v.toLowerCase(java.util.Locale.ROOT);</span>
+    }
+
+    /** A positive HK$ amount with at most two decimal places, up to AppConfig.MAX_PRICE. */
+    static void price(List&lt;String&gt; errors, BigDecimal value, String field) {
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L51">            errors.add(field + &quot; is required.&quot;);</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">        } else if (value.signum() &lt;= 0) {</span>
+<span class="fc" id="L53">            errors.add(field + &quot; must be a positive amount.&quot;);</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">        } else if (value.stripTrailingZeros().scale() &gt; 2) {</span>
+<span class="fc" id="L55">            errors.add(field + &quot; can have at most two decimal places.&quot;);</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        } else if (value.compareTo(BigDecimal.valueOf(AppConfig.MAX_PRICE)) &gt; 0) {</span>
+<span class="fc" id="L57">            errors.add(field + &quot; cannot exceed HK$ &quot; + AppConfig.MAX_PRICE + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L59">    }</span>
+
+    static void throwIfAny(List&lt;String&gt; errors) {
+<span class="fc bfc" id="L62" title="All 2 branches covered.">        if (!errors.isEmpty()) throw new ValidationException(errors);</span>
+<span class="fc" id="L63">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

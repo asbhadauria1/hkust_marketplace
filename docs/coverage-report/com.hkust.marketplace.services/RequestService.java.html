@@ -1,0 +1,478 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RequestService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">RequestService.java</span></div><h1>RequestService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.utils.AppConfig;
+import com.hkust.marketplace.utils.Format;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.stream.Stream;
+
+/**
+ * Offers, borrow requests and claims: submitted by buyers (Task 1.5), answered by sellers
+ * with accept / decline / counter (Task 2.5), and counter-offers answered by buyers (Task 1.6).
+ *
+ * &lt;p&gt;Concurrency: every operation re-checks the listing and request state inside the store
+ * lock. A pending claim blocks other claims on the same giveaway, so if two buyers claim at the
+ * same moment only the first succeeds; accepting one request declines all the others.
+ */
+public final class RequestService {
+    /** Allowed clock drift for a borrowing start entered as &quot;now&quot; in the form. */
+<span class="fc" id="L25">    private static final Duration START_TOLERANCE = Duration.ofMinutes(1);</span>
+
+    private final Services s;
+
+<span class="fc" id="L29">    RequestService(Services s) { this.s = s; }</span>
+
+    // ================================================================ buyer: submit (Task 1.5)
+
+    public Offer submitOffer(Session buyer, String listingId, BigDecimal price, String message) {
+<span class="fc" id="L34">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L35">        Validate.price(errors, price, &quot;Offer price&quot;);</span>
+<span class="fc" id="L36">        String msg = Validate.optional(errors, message, &quot;Message&quot;, AppConfig.MESSAGE_MAX);</span>
+<span class="fc" id="L37">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L38">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L39">            Listing l = availableFor(me, listingId, ListingType.SELL);</span>
+<span class="fc" id="L40">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L41">            Offer o = new Offer(s.store.nextId(&quot;R&quot;), l.getId(), me.getUsername(), s.now(), msg,</span>
+<span class="fc" id="L42">                    price.setScale(2, RoundingMode.UNNECESSARY));</span>
+<span class="fc" id="L43">            s.store.requests().put(o.getId(), o);</span>
+<span class="fc" id="L44">            notifySellerOfRequest(me, l, o, &quot;offered &quot; + Format.money(o.getOfferPrice()));</span>
+<span class="fc" id="L45">            return o;</span>
+        });
+    }
+
+    public BorrowRequest submitBorrow(Session buyer, String listingId, LocalDateTime start, LocalDateTime end,
+                                      String message) {
+<span class="fc" id="L51">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L52">        String msg = Validate.optional(errors, message, &quot;Message&quot;, AppConfig.MESSAGE_MAX);</span>
+<span class="fc" id="L53">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L54">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L55">            Listing l = availableFor(me, listingId, ListingType.LEND);</span>
+<span class="fc" id="L56">            validatePeriod(errors, l, start, end, &quot;proposed&quot;);</span>
+<span class="fc" id="L57">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L58">            BorrowRequest r = new BorrowRequest(s.store.nextId(&quot;R&quot;), l.getId(), me.getUsername(), s.now(), msg, start, end);</span>
+<span class="fc" id="L59">            s.store.requests().put(r.getId(), r);</span>
+<span class="fc" id="L60">            notifySellerOfRequest(me, l, r, &quot;asked to borrow it from &quot; + Format.dateTimeSeconds(start)</span>
+<span class="fc" id="L61">                    + &quot; to &quot; + Format.dateTimeSeconds(end));</span>
+<span class="fc" id="L62">            return r;</span>
+        });
+    }
+
+    /** One-action claim. The listing shows &quot;Claim Pending&quot; until the seller responds. */
+    public Claim submitClaim(Session buyer, String listingId) {
+<span class="fc" id="L68">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L69">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L70">            Listing l = availableFor(me, listingId, ListingType.GIVEAWAY);</span>
+<span class="fc" id="L71">            Claim c = new Claim(s.store.nextId(&quot;R&quot;), l.getId(), me.getUsername(), s.now(), null);</span>
+<span class="fc" id="L72">            s.store.requests().put(c.getId(), c);</span>
+<span class="fc" id="L73">            notifySellerOfRequest(me, l, c, &quot;claimed it&quot;);</span>
+<span class="fc" id="L74">            return c;</span>
+        });
+    }
+
+    /** Checks (inside the lock) that the buyer may act on the listing now. */
+    private Listing availableFor(Buyer me, String listingId, ListingType expected) {
+<span class="fc" id="L80">        Listing l = s.store.listings().get(listingId);</span>
+<span class="pc bpc" id="L81" title="1 of 6 branches missed.">        if (l == null || l.getStatus() != ListingStatus.LIVE || !s.listings().sellerActive(l)</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">                || hasPendingClaim(listingId)) {</span>
+<span class="fc" id="L83">            throw new ServiceException(&quot;Sorry, this listing is no longer available.&quot;);</span>
+        }
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (l.getListingType() != expected) {</span>
+<span class="fc" id="L86">            throw new ServiceException(&quot;This action does not match the listing type (&quot; + l.getListingType().label() + &quot;).&quot;);</span>
+        }
+<span class="fc" id="L88">        boolean alreadyOpen = openRequests(listingId).anyMatch(r -&gt; r.getBuyerUsername().equals(me.getUsername()));</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        if (alreadyOpen) {</span>
+<span class="fc" id="L90">            throw new ServiceException(&quot;You already have an open request on this listing. You can follow it in My Deals.&quot;);</span>
+        }
+<span class="fc" id="L92">        return l;</span>
+    }
+
+    private void notifySellerOfRequest(Buyer me, Listing l, DealRequest r, String what) {
+<span class="fc bfc" id="L96" title="All 3 branches covered.">        String category = switch (l.getListingType()) {</span>
+<span class="fc" id="L97">            case SELL -&gt; &quot;New offer received&quot;;</span>
+<span class="fc" id="L98">            case LEND -&gt; &quot;New borrow request&quot;;</span>
+<span class="fc" id="L99">            case GIVEAWAY -&gt; &quot;New claim received&quot;;</span>
+        };
+<span class="fc" id="L101">        s.notifications().send(l.getSellerUsername(), NotificationCategory.DEAL, category,</span>
+<span class="fc" id="L102">                me.getFullName() + &quot; &quot; + what + &quot; for \&quot;&quot; + l.getTitle() + &quot;\&quot;.&quot;, RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L103">    }</span>
+
+    /**
+     * Borrowing-period rules shared by requests and counter-offers: the start is not in the
+     * past nor more than AppConfig.MAX_START_AHEAD away, the end is after the start, and the
+     * length is between the minimum borrowing period and the listing's lending duration.
+     */
+    private void validatePeriod(List&lt;String&gt; errors, Listing l, LocalDateTime start, LocalDateTime end, String what) {
+<span class="pc bpc" id="L111" title="2 of 4 branches missed.">        if (start == null || end == null) {</span>
+<span class="nc" id="L112">            errors.add(&quot;Please enter both the start and the end of the &quot; + what + &quot; borrowing period.&quot;);</span>
+<span class="nc" id="L113">            return;</span>
+        }
+<span class="fc" id="L115">        LocalDateTime now = s.now();</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        if (start.isBefore(now.minus(START_TOLERANCE))) errors.add(&quot;The start of the borrowing period is in the past.&quot;);</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (start.isAfter(now.plus(AppConfig.MAX_START_AHEAD))) {</span>
+<span class="fc" id="L118">            errors.add(&quot;The borrowing period must start within &quot; + Format.duration(AppConfig.MAX_START_AHEAD) + &quot; from now.&quot;);</span>
+        }
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        if (!end.isAfter(start)) {</span>
+<span class="fc" id="L121">            errors.add(&quot;The end of the borrowing period must be after its start.&quot;);</span>
+<span class="fc" id="L122">            return;</span>
+        }
+<span class="fc" id="L124">        Duration length = Duration.between(start, end);</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        if (length.compareTo(AppConfig.MIN_BORROW) &lt; 0) {</span>
+<span class="fc" id="L126">            errors.add(&quot;The borrowing period must be at least &quot; + Format.duration(AppConfig.MIN_BORROW) + &quot;.&quot;);</span>
+        }
+<span class="pc bpc" id="L128" title="1 of 4 branches missed.">        if (l.getLendingDuration() != null &amp;&amp; length.compareTo(l.getLendingDuration()) &gt; 0) {</span>
+<span class="fc" id="L129">            errors.add(&quot;The borrowing period cannot be longer than the lending duration (&quot;</span>
+<span class="fc" id="L130">                    + Format.duration(l.getLendingDuration()) + &quot;).&quot;);</span>
+        }
+<span class="fc" id="L132">    }</span>
+
+    // ================================================================ queries
+
+    /** Requests on the seller's listings, newest first; openOnly keeps Pending and Countered ones. */
+    public List&lt;DealRequest&gt; forSeller(Session seller, boolean openOnly) {
+<span class="fc" id="L138">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L139">            Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L140">            return s.store.requests().values().stream()</span>
+<span class="fc" id="L141">                    .filter(r -&gt; s.store.listings().get(r.getListingId()).getSellerUsername().equals(me.getUsername()))</span>
+<span class="fc bfc" id="L142" title="All 4 branches covered.">                    .filter(r -&gt; !openOnly || r.isOpen())</span>
+<span class="fc" id="L143">                    .sorted(Comparator.comparing(DealRequest::getCreatedAt).reversed())</span>
+<span class="fc" id="L144">                    .toList();</span>
+        });
+    }
+
+    /** The buyer's own requests, newest first. */
+    public List&lt;DealRequest&gt; forBuyer(Session buyer) {
+<span class="fc" id="L150">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L151">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L152">            return s.store.requests().values().stream()</span>
+<span class="fc" id="L153">                    .filter(r -&gt; r.getBuyerUsername().equals(me.getUsername()))</span>
+<span class="fc" id="L154">                    .sorted(Comparator.comparing(DealRequest::getCreatedAt).reversed())</span>
+<span class="fc" id="L155">                    .toList();</span>
+        });
+    }
+
+    /** Every request on a listing, newest first, for the Admin's listing details (Task 3.7). */
+    public List&lt;DealRequest&gt; forListing(Session admin, String listingId) {
+<span class="fc" id="L161">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L162">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L163">            return s.store.requests().values().stream()</span>
+<span class="fc" id="L164">                    .filter(r -&gt; r.getListingId().equals(listingId))</span>
+<span class="fc" id="L165">                    .sorted(Comparator.comparing(DealRequest::getCreatedAt).reversed())</span>
+<span class="fc" id="L166">                    .toList();</span>
+        });
+    }
+
+    /** A request, visible to its buyer, the listing's seller and the Admin. */
+    public DealRequest get(Session session, String requestId) {
+<span class="fc" id="L172">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L173">            User me = s.guard.require(session);</span>
+<span class="fc" id="L174">            DealRequest r = s.store.requests().get(requestId);</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">            if (r == null) throw new ServiceException(&quot;This request no longer exists.&quot;);</span>
+<span class="fc" id="L176">            Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="fc bfc" id="L177" title="All 4 branches covered.">            boolean allowed = me.getRole() == UserRole.ADMIN || r.getBuyerUsername().equals(me.getUsername())</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">                    || l.getSellerUsername().equals(me.getUsername());</span>
+<span class="fc bfc" id="L179" title="All 2 branches covered.">            if (!allowed) throw new com.hkust.marketplace.security.AccessDeniedException(&quot;You cannot view this request.&quot;);</span>
+<span class="fc" id="L180">            return r;</span>
+        });
+    }
+
+    // ================================================================ seller: respond (Task 2.5)
+
+    /**
+     * Accepts a pending request: creates the deal, sets the listing to Reserved (offer, claim)
+     * or Lent (borrow), declines every other open request on the listing and notifies the buyers.
+     * A borrow request can be accepted only until its start (with START_TOLERANCE for a start
+     * entered as &quot;now&quot;), so the deal keeps the period the buyer asked for; after that the seller
+     * counters with a new period or declines.
+     */
+    public Deal accept(Session seller, String requestId) {
+<span class="fc" id="L194">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L195">            DealRequest r = ownPendingRequest(seller, requestId);</span>
+<span class="fc" id="L196">            Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="pc bpc" id="L197" title="1 of 2 branches missed.">            if (l.getStatus() != ListingStatus.LIVE) throw new ServiceException(&quot;This listing is no longer available.&quot;);</span>
+<span class="fc" id="L198">            requireActiveBuyer(r);</span>
+            Deal deal;
+<span class="fc bfc" id="L200" title="All 2 branches covered.">            if (r instanceof Offer o) {</span>
+<span class="fc" id="L201">                deal = s.deals().createDeal(r, l, o.getOfferPrice(), null, null);</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">            } else if (r instanceof BorrowRequest b) {</span>
+<span class="fc" id="L203">                LocalDateTime now = s.now();</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">                if (!b.getProposedEnd().isAfter(now)) {</span>
+<span class="fc" id="L205">                    throw new ServiceException(&quot;The requested borrowing period has already ended. &quot;</span>
+                            + &quot;Decline it or counter with a new period.&quot;);
+                }
+<span class="fc bfc" id="L208" title="All 2 branches covered.">                if (b.getProposedStart().isBefore(now.minus(START_TOLERANCE))) {</span>
+<span class="fc" id="L209">                    throw new ServiceException(&quot;The requested borrowing period has already started, so it can no longer &quot;</span>
+                            + &quot;be accepted as it is. Counter with a new period or decline it.&quot;);
+                }
+<span class="fc bfc" id="L212" title="All 2 branches covered.">                if (longerThanLending(l, b.getProposedStart(), b.getProposedEnd())) {</span>
+<span class="fc" id="L213">                    throw new ServiceException(&quot;The requested borrowing period is longer than this listing now allows (up to &quot;</span>
+<span class="fc" id="L214">                            + Format.duration(l.getLendingDuration()) + &quot;). Counter with a shorter period or decline it.&quot;);</span>
+                }
+<span class="fc" id="L216">                deal = s.deals().createDeal(r, l, null, b.getProposedStart(), b.getProposedEnd());</span>
+<span class="fc" id="L217">            } else {</span>
+<span class="fc" id="L218">                deal = s.deals().createDeal(r, l, null, null, null);</span>
+            }
+<span class="fc" id="L220">            close(r, RequestStatus.ACCEPTED);</span>
+<span class="fc" id="L221">            declineOthers(l, r);</span>
+<span class="fc" id="L222">            s.notifications().send(r.getBuyerUsername(), NotificationCategory.DEAL, r.getKind() + &quot; accepted&quot;,</span>
+<span class="fc" id="L223">                    &quot;Your &quot; + r.getKind().toLowerCase() + &quot; for \&quot;&quot; + l.getTitle() + &quot;\&quot; was accepted. See My Deals.&quot;,</span>
+<span class="fc" id="L224">                    RelatedType.DEAL, deal.getId());</span>
+<span class="fc" id="L225">            return deal;</span>
+        });
+    }
+
+    /** Declines a pending request. A declined claim makes the giveaway available again. */
+    public void decline(Session seller, String requestId) {
+<span class="fc" id="L231">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L232">            DealRequest r = ownPendingRequest(seller, requestId);</span>
+<span class="fc" id="L233">            Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="fc" id="L234">            close(r, RequestStatus.DECLINED);</span>
+<span class="fc" id="L235">            s.notifications().send(r.getBuyerUsername(), NotificationCategory.DEAL, r.getKind() + &quot; declined&quot;,</span>
+<span class="fc" id="L236">                    &quot;Your &quot; + r.getKind().toLowerCase() + &quot; for \&quot;&quot; + l.getTitle() + &quot;\&quot; was declined.&quot;,</span>
+<span class="fc" id="L237">                    RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L238">        });</span>
+<span class="fc" id="L239">    }</span>
+
+    /** Counters an offer with a different price. */
+    public void counterOffer(Session seller, String requestId, BigDecimal counterPrice, String message) {
+<span class="fc" id="L243">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L244">        Validate.price(errors, counterPrice, &quot;Counter price&quot;);</span>
+<span class="fc" id="L245">        String msg = Validate.optional(errors, message, &quot;Message&quot;, AppConfig.MESSAGE_MAX);</span>
+<span class="fc" id="L246">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L247">            DealRequest r = ownPendingRequest(seller, requestId);</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">            if (!(r instanceof Offer o)) throw notCounterable(r);</span>
+<span class="fc" id="L249">            requireActiveBuyer(r);</span>
+<span class="pc bpc" id="L250" title="1 of 4 branches missed.">            if (counterPrice != null &amp;&amp; counterPrice.compareTo(o.getOfferPrice()) == 0) {</span>
+<span class="fc" id="L251">                errors.add(&quot;The counter price is the buyer's own offer. To agree to it, accept the offer instead.&quot;);</span>
+            }
+<span class="fc" id="L253">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L254">            o.setCounterPrice(counterPrice.setScale(2, RoundingMode.UNNECESSARY));</span>
+<span class="fc" id="L255">            countered(o, msg, &quot;countered your offer with &quot; + Format.money(o.getCounterPrice()));</span>
+<span class="fc" id="L256">        });</span>
+<span class="fc" id="L257">    }</span>
+
+    /** Counters a borrow request with a different borrowing period. */
+    public void counterBorrow(Session seller, String requestId, LocalDateTime start, LocalDateTime end, String message) {
+<span class="fc" id="L261">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L262">        String msg = Validate.optional(errors, message, &quot;Message&quot;, AppConfig.MESSAGE_MAX);</span>
+<span class="fc" id="L263">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L264">            DealRequest r = ownPendingRequest(seller, requestId);</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            if (!(r instanceof BorrowRequest b)) throw notCounterable(r);</span>
+<span class="fc" id="L266">            requireActiveBuyer(r);</span>
+<span class="fc" id="L267">            validatePeriod(errors, s.store.listings().get(r.getListingId()), start, end, &quot;counter&quot;);</span>
+<span class="fc bfc" id="L268" title="All 4 branches covered.">            if (b.getProposedStart().equals(start) &amp;&amp; b.getProposedEnd().equals(end)) {</span>
+<span class="fc" id="L269">                errors.add(&quot;The counter period is the one the buyer asked for. To agree to it, accept the request instead.&quot;);</span>
+            }
+<span class="fc" id="L271">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L272">            b.setCounterPeriod(start, end);</span>
+<span class="fc" id="L273">            countered(b, msg, &quot;proposed a borrowing period from &quot; + Format.dateTimeSeconds(start)</span>
+<span class="fc" id="L274">                    + &quot; to &quot; + Format.dateTimeSeconds(end));</span>
+<span class="fc" id="L275">        });</span>
+<span class="fc" id="L276">    }</span>
+
+    private ServiceException notCounterable(DealRequest r) {
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        return new ServiceException(r instanceof Claim ? &quot;A claim can only be accepted or declined.&quot;</span>
+<span class="fc" id="L280">                : &quot;This request type cannot be countered.&quot;);</span>
+    }
+
+    private void countered(DealRequest r, String msg, String what) {
+<span class="fc" id="L284">        Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="fc" id="L285">        r.setStatus(RequestStatus.COUNTERED);</span>
+<span class="fc" id="L286">        r.setCounterMessage(msg);</span>
+<span class="fc" id="L287">        r.setRespondedAt(s.now());</span>
+<span class="fc" id="L288">        s.notifications().send(r.getBuyerUsername(), NotificationCategory.DEAL, &quot;Counter-offer received&quot;,</span>
+<span class="fc" id="L289">                s.users().displayName(l.getSellerUsername()) + &quot; &quot; + what + &quot; for \&quot;&quot; + l.getTitle()</span>
+<span class="fc" id="L290">                        + &quot;\&quot;. Accept or decline it in My Deals.&quot;, RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L291">    }</span>
+
+    /** A request can be accepted or countered only while its buyer can still log in to follow it up. */
+    private void requireActiveBuyer(DealRequest r) {
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        if (!s.store.user(r.getBuyerUsername()).map(User::isActive).orElse(false)) {</span>
+<span class="fc" id="L296">            throw new ServiceException(&quot;This buyer's account is no longer active, so the &quot; + r.getKind().toLowerCase()</span>
+                    + &quot; cannot be accepted or countered. Decline it instead.&quot;);
+        }
+<span class="fc" id="L299">    }</span>
+
+    private boolean longerThanLending(Listing l, LocalDateTime start, LocalDateTime end) {
+<span class="pc bpc" id="L302" title="1 of 4 branches missed.">        return l.getLendingDuration() != null &amp;&amp; Duration.between(start, end).compareTo(l.getLendingDuration()) &gt; 0;</span>
+    }
+
+    private DealRequest ownPendingRequest(Session seller, String requestId) {
+<span class="fc" id="L306">        Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L307">        DealRequest r = s.store.requests().get(requestId);</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        if (r == null) throw new ServiceException(&quot;This request no longer exists.&quot;);</span>
+<span class="fc" id="L309">        s.guard.requireOwnListing(me, r.getListingId());</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        if (r.getStatus() != RequestStatus.PENDING) {</span>
+<span class="fc" id="L311">            throw new ServiceException(&quot;This request is no longer pending (it is &quot; + r.getStatus().label().toLowerCase() + &quot;).&quot;);</span>
+        }
+<span class="fc" id="L313">        return r;</span>
+    }
+
+    // ================================================================ buyer: respond to counter (Task 1.6)
+
+    /** Accepts (creating the deal at the counter terms) or declines the seller's counter-offer. */
+    public Optional&lt;Deal&gt; respondToCounter(Session buyer, String requestId, boolean accept) {
+<span class="fc" id="L320">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L321">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L322">            DealRequest r = s.store.requests().get(requestId);</span>
+<span class="pc bpc" id="L323" title="1 of 4 branches missed.">            if (r == null || !r.getBuyerUsername().equals(me.getUsername())) throw new ServiceException(&quot;Request not found.&quot;);</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">            if (r.getStatus() != RequestStatus.COUNTERED) throw new ServiceException(&quot;This counter-offer is no longer valid.&quot;);</span>
+<span class="fc" id="L325">            Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="fc" id="L326">            Optional&lt;Deal&gt; deal = Optional.empty();</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">            if (accept) {</span>
+<span class="pc bpc" id="L328" title="2 of 4 branches missed.">                if (l.getStatus() != ListingStatus.LIVE || !s.listings().sellerActive(l)) {</span>
+<span class="nc" id="L329">                    throw new ServiceException(&quot;This counter-offer is no longer valid: the listing is no longer available.&quot;);</span>
+                }
+<span class="fc bfc" id="L331" title="All 2 branches covered.">                if (r instanceof BorrowRequest b) {</span>
+<span class="fc" id="L332">                    LocalDateTime now = s.now();</span>
+                    // Same rules as accept(): refuse once the counter period has ended or started
+                    // (beyond the &quot;now&quot; tolerance). A short period can end while its start is still
+                    // inside the tolerance; without the end check, createDeal would shift the deal
+                    // forward from &quot;now&quot; and invent a new borrowing window.
+<span class="fc bfc" id="L337" title="All 2 branches covered.">                    if (!b.getCounterEnd().isAfter(now)) {</span>
+<span class="fc" id="L338">                        throw new ServiceException(&quot;This counter-offer is no longer valid: its borrowing period has &quot;</span>
+                                + &quot;already ended. Decline it and send a new request.&quot;);
+                    }
+<span class="fc bfc" id="L341" title="All 2 branches covered.">                    if (b.getCounterStart().isBefore(now.minus(START_TOLERANCE))) {</span>
+<span class="fc" id="L342">                        throw new ServiceException(&quot;This counter-offer is no longer valid: its borrowing period has &quot;</span>
+                                + &quot;already started. Decline it and send a new request.&quot;);
+                    }
+<span class="fc bfc" id="L345" title="All 2 branches covered.">                    if (longerThanLending(l, b.getCounterStart(), b.getCounterEnd())) {</span>
+<span class="fc" id="L346">                        throw new ServiceException(&quot;This counter-offer is no longer valid: the listing now lends for up to &quot;</span>
+<span class="fc" id="L347">                                + Format.duration(l.getLendingDuration()) + &quot;. Decline it and send a new request.&quot;);</span>
+                    }
+                }
+<span class="fc bfc" id="L350" title="All 2 branches covered.">                Deal d = r instanceof Offer o</span>
+<span class="fc" id="L351">                        ? s.deals().createDeal(r, l, o.getCounterPrice(), null, null)</span>
+<span class="fc" id="L352">                        : s.deals().createDeal(r, l, null, ((BorrowRequest) r).getCounterStart(),</span>
+<span class="fc" id="L353">                        ((BorrowRequest) r).getCounterEnd());</span>
+<span class="fc" id="L354">                close(r, RequestStatus.ACCEPTED);</span>
+<span class="fc" id="L355">                declineOthers(l, r);</span>
+<span class="fc" id="L356">                deal = Optional.of(d);</span>
+<span class="fc" id="L357">            } else {</span>
+<span class="fc" id="L358">                close(r, RequestStatus.DECLINED);</span>
+            }
+<span class="fc" id="L360">            s.notifications().send(l.getSellerUsername(), NotificationCategory.DEAL,</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">                    &quot;Counter-offer &quot; + (accept ? &quot;accepted&quot; : &quot;declined&quot;),</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">                    me.getFullName() + (accept ? &quot; accepted&quot; : &quot; declined&quot;) + &quot; your counter-offer for \&quot;&quot; + l.getTitle() + &quot;\&quot;.&quot;,</span>
+<span class="fc bfc" id="L363" title="All 4 branches covered.">                    accept ? RelatedType.DEAL : RelatedType.REQUEST, accept ? deal.get().getId() : r.getId());</span>
+<span class="fc" id="L364">            return deal;</span>
+        });
+    }
+
+    /**
+     * The buyer withdraws a request the seller has not answered yet (Task 1.6). It is cancelled
+     * and the seller told; a withdrawn claim makes the giveaway available again. A counter-offer
+     * is answered with accept or decline instead.
+     */
+    public void withdraw(Session buyer, String requestId) {
+<span class="fc" id="L374">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L375">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L376">            DealRequest r = s.store.requests().get(requestId);</span>
+<span class="pc bpc" id="L377" title="1 of 4 branches missed.">            if (r == null || !r.getBuyerUsername().equals(me.getUsername())) throw new ServiceException(&quot;Request not found.&quot;);</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">            if (r.getStatus() == RequestStatus.COUNTERED) {</span>
+<span class="fc" id="L379">                throw new ServiceException(&quot;The seller has answered with a counter-offer. Accept or decline it instead.&quot;);</span>
+            }
+<span class="fc bfc" id="L381" title="All 2 branches covered.">            if (r.getStatus() != RequestStatus.PENDING) {</span>
+<span class="fc" id="L382">                throw new ServiceException(&quot;This &quot; + r.getKind().toLowerCase() + &quot; is no longer open (it is &quot;</span>
+<span class="fc" id="L383">                        + r.getStatus().label().toLowerCase() + &quot;).&quot;);</span>
+            }
+<span class="fc" id="L385">            Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="fc" id="L386">            close(r, RequestStatus.CANCELLED);</span>
+<span class="fc" id="L387">            s.notifications().send(l.getSellerUsername(), NotificationCategory.DEAL, r.getKind() + &quot; withdrawn&quot;,</span>
+<span class="fc" id="L388">                    me.getFullName() + &quot; withdrew their &quot; + r.getKind().toLowerCase() + &quot; for \&quot;&quot; + l.getTitle() + &quot;\&quot;.&quot;,</span>
+<span class="fc" id="L389">                    RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L390">        });</span>
+<span class="fc" id="L391">    }</span>
+
+    // ================================================================ Timer actor (UC-B12)
+
+    /** True if a borrow request can no longer lead to a deal (inside a read or write). */
+    boolean hasExpiredBorrowRequests(LocalDateTime now) {
+<span class="fc" id="L397">        return s.store.requests().values().stream().anyMatch(r -&gt; expired(r, now));</span>
+    }
+
+    /**
+     * Cancels the borrow requests that can no longer lead to a deal, so they do not stay open for
+     * ever and keep the buyer from asking again: one the seller has not answered by the end of
+     * the requested period, and a counter-offer whose period has ended or started before the buyer
+     * accepted it. The buyer and the seller are told. Inside a write.
+     */
+    void expireBorrowRequests(LocalDateTime now) {
+<span class="fc" id="L407">        s.store.requests().values().stream().filter(r -&gt; expired(r, now)).toList().forEach(r -&gt; {</span>
+<span class="fc" id="L408">            Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="fc" id="L409">            String buyer = s.users().displayName(r.getBuyerUsername());</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">            boolean unanswered = r.getStatus() == RequestStatus.PENDING;</span>
+<span class="pc bpc" id="L411" title="1 of 4 branches missed.">            boolean periodEnded = r.getStatus() == RequestStatus.COUNTERED</span>
+<span class="fc bfc" id="L412" title="All 2 branches covered.">                    &amp;&amp; r instanceof BorrowRequest b &amp;&amp; !b.getCounterEnd().isAfter(now);</span>
+<span class="fc" id="L413">            close(r, RequestStatus.CANCELLED);</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">            if (unanswered) {</span>
+<span class="fc" id="L415">                s.notifications().send(r.getBuyerUsername(), NotificationCategory.DEAL, &quot;Borrow request expired&quot;,</span>
+<span class="fc" id="L416">                        &quot;Your borrow request for \&quot;&quot; + l.getTitle() + &quot;\&quot; expired: the seller did not answer before the &quot;</span>
+<span class="fc" id="L417">                                + &quot;requested period ended. You can send a new one.&quot;, RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L418">                s.notifications().send(l.getSellerUsername(), NotificationCategory.DEAL, &quot;Borrow request expired&quot;,</span>
+<span class="fc" id="L419">                        buyer + &quot;'s borrow request for \&quot;&quot; + l.getTitle() + &quot;\&quot; expired: its period ended before you &quot;</span>
+<span class="fc" id="L420">                                + &quot;answered.&quot;, RelatedType.REQUEST, r.getId());</span>
+            } else {
+<span class="fc bfc" id="L422" title="All 2 branches covered.">                String why = periodEnded ? &quot;ended&quot; : &quot;started&quot;;</span>
+<span class="fc" id="L423">                s.notifications().send(r.getBuyerUsername(), NotificationCategory.DEAL, &quot;Counter-offer expired&quot;,</span>
+<span class="fc" id="L424">                        &quot;The counter-offer for \&quot;&quot; + l.getTitle() + &quot;\&quot; expired: its borrowing period &quot; + why</span>
+<span class="fc" id="L425">                                + &quot; before you accepted it. You can send a new request.&quot;, RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L426">                s.notifications().send(l.getSellerUsername(), NotificationCategory.DEAL, &quot;Counter-offer expired&quot;,</span>
+<span class="fc" id="L427">                        buyer + &quot; did not accept your counter-offer for \&quot;&quot; + l.getTitle() + &quot;\&quot; before its borrowing &quot;</span>
+<span class="fc" id="L428">                                + &quot;period &quot; + why + &quot;.&quot;, RelatedType.REQUEST, r.getId());</span>
+            }
+<span class="fc" id="L430">        });</span>
+<span class="fc" id="L431">    }</span>
+
+    private static boolean expired(DealRequest r, LocalDateTime now) {
+<span class="pc bpc" id="L434" title="1 of 2 branches missed.">        if (!(r instanceof BorrowRequest b)) return false;</span>
+<span class="fc bfc" id="L435" title="All 3 branches covered.">        return switch (r.getStatus()) {</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">            case PENDING -&gt; !b.getProposedEnd().isAfter(now);</span>
+            // End first: a short counter can end while its start is still inside START_TOLERANCE.
+<span class="fc bfc" id="L438" title="All 2 branches covered.">            case COUNTERED -&gt; !b.getCounterEnd().isAfter(now)</span>
+<span class="pc bpc" id="L439" title="1 of 2 branches missed.">                    || b.getCounterStart().isBefore(now.minus(START_TOLERANCE));</span>
+<span class="fc" id="L440">            default -&gt; false;</span>
+        };
+    }
+
+    // ================================================================ internal helpers (inside a write)
+
+    Stream&lt;DealRequest&gt; openRequests(String listingId) {
+<span class="fc bfc" id="L447" title="All 4 branches covered.">        return s.store.requests().values().stream().filter(r -&gt; r.getListingId().equals(listingId) &amp;&amp; r.isOpen());</span>
+    }
+
+    boolean hasPendingClaim(String listingId) {
+<span class="fc" id="L451">        return openRequests(listingId).anyMatch(r -&gt; r instanceof Claim);</span>
+    }
+
+    /** Cancels every open request on the listing and tells each buyer why. */
+    void cancelOpenRequests(Listing l, String why) {
+<span class="fc" id="L456">        openRequests(l.getId()).toList().forEach(r -&gt; {</span>
+<span class="fc" id="L457">            close(r, RequestStatus.CANCELLED);</span>
+<span class="fc" id="L458">            s.notifications().send(r.getBuyerUsername(), NotificationCategory.LISTING, r.getKind() + &quot; cancelled&quot;,</span>
+<span class="fc" id="L459">                    &quot;Your &quot; + r.getKind().toLowerCase() + &quot; for \&quot;&quot; + l.getTitle() + &quot;\&quot; was cancelled because &quot; + why + &quot;.&quot;,</span>
+<span class="fc" id="L460">                    RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L461">        });</span>
+<span class="fc" id="L462">    }</span>
+
+    private void declineOthers(Listing l, DealRequest accepted) {
+<span class="pc bpc" id="L465" title="1 of 2 branches missed.">        openRequests(l.getId()).filter(r -&gt; r != accepted).toList().forEach(r -&gt; {</span>
+<span class="fc" id="L466">            close(r, RequestStatus.DECLINED);</span>
+<span class="fc" id="L467">            s.notifications().send(r.getBuyerUsername(), NotificationCategory.DEAL, r.getKind() + &quot; declined&quot;,</span>
+<span class="fc" id="L468">                    &quot;\&quot;&quot; + l.getTitle() + &quot;\&quot; is no longer available: the seller accepted another request.&quot;,</span>
+<span class="fc" id="L469">                    RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L470">        });</span>
+<span class="fc" id="L471">    }</span>
+
+    private void close(DealRequest r, RequestStatus status) {
+<span class="fc" id="L474">        r.setStatus(status);</span>
+<span class="fc" id="L475">        r.setRespondedAt(s.now());</span>
+<span class="fc" id="L476">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

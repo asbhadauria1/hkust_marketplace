@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PrivateFiles.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.store</a> &gt; <span class="el_source">PrivateFiles.java</span></div><h1>PrivateFiles.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.store;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Set;
+
+/**
+ * Keeps the app's files private to the computer account that runs it.
+ *
+ * &lt;p&gt;Where the file system has POSIX permissions (macOS, Linux), the folders the app creates get
+ * {@code rwx------} and its files {@code rw-------}: other accounts on the same computer, say on a
+ * shared lab machine, cannot read the database (accounts, password hashes, listings, chats) or the
+ * listing photos. SQLite gives the journal it keeps beside the database while saving the same
+ * permissions as the database file. Folders that already exist are left as they are, since the
+ * data folder may have been set to one the user shares on purpose ({@code -Dmarketplace.home}).
+ * On Windows the files inherit the permissions of the user's profile folder, which already keep
+ * other accounts out, so nothing is changed there.
+ */
+public final class PrivateFiles {
+<span class="fc" id="L23">    private static final Set&lt;PosixFilePermission&gt; FILE = PosixFilePermissions.fromString(&quot;rw-------&quot;);</span>
+<span class="fc" id="L24">    private static final Set&lt;PosixFilePermission&gt; FOLDER = PosixFilePermissions.fromString(&quot;rwx------&quot;);</span>
+
+    private PrivateFiles() { }
+
+    /** Creates the folder and its missing parents; the folders created here are private. */
+    public static void createFolders(Path dir) throws IOException {
+<span class="pc bpc" id="L30" title="1 of 2 branches missed.">        if (posix(dir)) Files.createDirectories(dir, PosixFilePermissions.asFileAttribute(FOLDER));</span>
+<span class="nc" id="L31">        else Files.createDirectories(dir);</span>
+<span class="fc" id="L32">    }</span>
+
+    /**
+     * Creates a new, empty file that only the account running the app can read and write. Throws
+     * FileAlreadyExistsException if there is a file already.
+     */
+    public static void createFile(Path file) throws IOException {
+<span class="pc bpc" id="L39" title="1 of 2 branches missed.">        if (posix(file)) Files.createFile(file, PosixFilePermissions.asFileAttribute(FILE));</span>
+<span class="nc" id="L40">        else Files.createFile(file);</span>
+<span class="fc" id="L41">    }</span>
+
+    /**
+     * Makes an existing file private: readable and writable by its owner only. A failure is logged
+     * and otherwise ignored, since the file itself is fine; it is just less protected.
+     */
+    public static void restrict(Path file) {
+<span class="pc bpc" id="L48" title="1 of 2 branches missed.">        if (!posix(file)) return;</span>
+        try {
+<span class="fc" id="L50">            Files.setPosixFilePermissions(file, FILE);</span>
+<span class="nc" id="L51">        } catch (IOException | UnsupportedOperationException e) {</span>
+<span class="nc" id="L52">            System.err.println(&quot;[PrivateFiles] Could not make &quot; + file + &quot; private: &quot; + e);</span>
+<span class="fc" id="L53">        }</span>
+<span class="fc" id="L54">    }</span>
+
+    /** True where the file system has owner / group / others permissions. */
+    static boolean posix(Path p) {
+<span class="fc" id="L58">        return p.getFileSystem().supportedFileAttributeViews().contains(&quot;posix&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

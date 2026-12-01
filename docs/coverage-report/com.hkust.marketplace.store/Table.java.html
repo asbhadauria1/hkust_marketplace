@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Table.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.store</a> &gt; <span class="el_source">Table.java</span></div><h1>Table.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.store;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * The tables of the database, as {@code db/schema.sql} creates them: each one's columns in the order
+ * {@link Rows} keeps their values, and how many of those columns, from the first, form its primary
+ * key. The order of the tables puts every table after the tables its rows point to.
+ */
+<span class="fc" id="L13">enum Table {</span>
+<span class="fc" id="L14">    USERS(&quot;users&quot;, 1, &quot;username&quot;, &quot;role&quot;, &quot;full_name&quot;, &quot;password_hash&quot;, &quot;account_status&quot;, &quot;registered_at&quot;,</span>
+            &quot;residence_hall&quot;, &quot;bio&quot;),
+<span class="fc" id="L16">    SELLER_MEETUP_LOCATIONS(&quot;seller_meetup_locations&quot;, 2, &quot;seller_username&quot;, &quot;position&quot;, &quot;location&quot;),</span>
+<span class="fc" id="L17">    LISTINGS(&quot;listings&quot;, 1, &quot;id&quot;, &quot;seller_username&quot;, &quot;listing_type&quot;, &quot;title&quot;, &quot;description&quot;, &quot;category&quot;,</span>
+            &quot;item_condition&quot;, &quot;price&quot;, &quot;lending_duration&quot;, &quot;meetup_location&quot;, &quot;status&quot;, &quot;submitted_at&quot;, &quot;posted_at&quot;,
+            &quot;rejection_reason&quot;, &quot;removal_reason&quot;, &quot;view_count&quot;),
+<span class="fc" id="L20">    LISTING_PHOTOS(&quot;listing_photos&quot;, 2, &quot;listing_id&quot;, &quot;position&quot;, &quot;image_file&quot;, &quot;display_order&quot;),</span>
+<span class="fc" id="L21">    REQUESTS(&quot;requests&quot;, 1, &quot;id&quot;, &quot;kind&quot;, &quot;listing_id&quot;, &quot;buyer_username&quot;, &quot;created_at&quot;, &quot;message&quot;, &quot;status&quot;,</span>
+            &quot;counter_message&quot;, &quot;responded_at&quot;, &quot;offer_price&quot;, &quot;counter_price&quot;, &quot;proposed_start&quot;, &quot;proposed_end&quot;,
+            &quot;counter_start&quot;, &quot;counter_end&quot;),
+<span class="fc" id="L24">    DEALS(&quot;deals&quot;, 1, &quot;id&quot;, &quot;request_id&quot;, &quot;listing_id&quot;, &quot;buyer_username&quot;, &quot;seller_username&quot;, &quot;deal_type&quot;,</span>
+            &quot;agreed_price&quot;, &quot;start_date&quot;, &quot;due_date&quot;, &quot;completed_date&quot;, &quot;status&quot;, &quot;reminder_sent&quot;),
+<span class="fc" id="L26">    REVIEWS(&quot;reviews&quot;, 1, &quot;id&quot;, &quot;deal_id&quot;, &quot;listing_id&quot;, &quot;buyer_username&quot;, &quot;seller_username&quot;, &quot;stars&quot;, &quot;comment&quot;,</span>
+            &quot;created_at&quot;, &quot;seller_reply&quot;, &quot;seller_reply_at&quot;, &quot;flagged&quot;, &quot;flag_reason&quot;, &quot;hidden&quot;),
+<span class="fc" id="L28">    CHAT_THREADS(&quot;chat_threads&quot;, 1, &quot;id&quot;, &quot;listing_id&quot;, &quot;buyer_username&quot;, &quot;seller_username&quot;, &quot;started_at&quot;),</span>
+<span class="fc" id="L29">    CHAT_MESSAGES(&quot;chat_messages&quot;, 1, &quot;id&quot;, &quot;thread_id&quot;, &quot;sender_username&quot;, &quot;content&quot;, &quot;sent_at&quot;, &quot;request_id&quot;,</span>
+            &quot;is_read&quot;),
+<span class="fc" id="L31">    NOTIFICATIONS(&quot;notifications&quot;, 1, &quot;id&quot;, &quot;recipient_username&quot;, &quot;category&quot;, &quot;title&quot;, &quot;message&quot;, &quot;created_at&quot;,</span>
+            &quot;related_type&quot;, &quot;related_id&quot;, &quot;is_read&quot;),
+<span class="fc" id="L33">    LISTING_REPORTS(&quot;listing_reports&quot;, 1, &quot;id&quot;, &quot;listing_id&quot;, &quot;reporter_username&quot;, &quot;reason&quot;, &quot;reported_at&quot;,</span>
+            &quot;status&quot;),
+<span class="fc" id="L35">    ID_COUNTERS(&quot;id_counters&quot;, 1, &quot;prefix&quot;, &quot;last_value&quot;);</span>
+
+    private final String sqlName;
+    private final List&lt;String&gt; columns;
+    private final int keyColumns;
+<span class="fc" id="L40">    private final Map&lt;String, Integer&gt; position = new HashMap&lt;&gt;();</span>
+
+<span class="fc" id="L42">    Table(String sqlName, int keyColumns, String... columns) {</span>
+<span class="fc" id="L43">        this.sqlName = sqlName;</span>
+<span class="fc" id="L44">        this.keyColumns = keyColumns;</span>
+<span class="fc" id="L45">        this.columns = List.of(columns);</span>
+<span class="fc bfc" id="L46" title="All 2 branches covered.">        for (int i = 0; i &lt; columns.length; i++) position.put(columns[i], i);</span>
+<span class="fc" id="L47">    }</span>
+
+<span class="fc" id="L49">    String sqlName() { return sqlName; }</span>
+
+<span class="fc" id="L51">    List&lt;String&gt; columns() { return columns; }</span>
+
+    /** Where a column's value is in a row of this table. */
+    int column(String name) {
+<span class="fc" id="L55">        Integer i = position.get(name);</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (i == null) throw new IllegalArgumentException(sqlName + &quot; has no column &quot; + name);</span>
+<span class="fc" id="L57">        return i;</span>
+    }
+
+    /** The primary key of a row: the values of its first {@code keyColumns} columns. */
+    List&lt;Object&gt; key(List&lt;Object&gt; row) {
+<span class="fc" id="L62">        return List.copyOf(row.subList(0, keyColumns)); // a key column is never null</span>
+    }
+
+    /** Reads every row, in the order the rows were added. */
+    String selectSql() {
+<span class="fc" id="L67">        return &quot;SELECT &quot; + String.join(&quot;, &quot;, columns) + &quot; FROM &quot; + sqlName + &quot; ORDER BY rowid&quot;;</span>
+    }
+
+    /** Adds a row, or changes the row that has its key (keeping that row's place in the table). */
+    String upsertSql() {
+<span class="fc" id="L72">        String others = columns.subList(keyColumns, columns.size()).stream()</span>
+<span class="fc" id="L73">                .map(c -&gt; c + &quot; = excluded.&quot; + c).collect(Collectors.joining(&quot;, &quot;));</span>
+<span class="fc" id="L74">        return &quot;INSERT INTO &quot; + sqlName + &quot; (&quot; + String.join(&quot;, &quot;, columns) + &quot;) VALUES (&quot;</span>
+<span class="fc" id="L75">                + String.join(&quot;, &quot;, java.util.Collections.nCopies(columns.size(), &quot;?&quot;)) + &quot;) ON CONFLICT (&quot;</span>
+<span class="fc" id="L76">                + String.join(&quot;, &quot;, columns.subList(0, keyColumns)) + &quot;) DO UPDATE SET &quot; + others;</span>
+    }
+
+    /** Removes the row with a key. */
+    String deleteSql() {
+<span class="fc" id="L81">        return &quot;DELETE FROM &quot; + sqlName + &quot; WHERE &quot; + columns.subList(0, keyColumns).stream()</span>
+<span class="fc" id="L82">                .map(c -&gt; c + &quot; = ?&quot;).collect(Collectors.joining(&quot; AND &quot;));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

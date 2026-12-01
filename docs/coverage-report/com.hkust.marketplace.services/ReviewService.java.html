@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReviewService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">ReviewService.java</span></div><h1>ReviewService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.AccessDeniedException;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.utils.AppConfig;
+
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * Ratings and reviews: buyers rate sellers after a finished deal (Task 1.10), sellers reply to
+ * or flag reviews (Task 2.9), and the Admin hides inappropriate ones (Task 3.8). A seller's
+ * average rating counts only reviews that are not hidden.
+ */
+public final class ReviewService {
+    private final Services s;
+
+<span class="fc" id="L19">    ReviewService(Services s) { this.s = s; }</span>
+
+    /** Rates the seller of a finished deal (one review per deal). */
+    public Review submit(Session buyer, String dealId, int stars, String comment) {
+<span class="fc" id="L23">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L24" title="1 of 4 branches missed.">        if (stars &lt; 1 || stars &gt; 5) errors.add(&quot;Please choose a rating from 1 to 5 stars.&quot;);</span>
+<span class="fc" id="L25">        String text = Validate.required(errors, comment, &quot;A written review&quot;, AppConfig.MESSAGE_MAX);</span>
+<span class="fc" id="L26">        return s.store.write(() -&gt; {</span>
+<span class="fc" id="L27">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L28">            Deal d = s.store.deals().get(dealId);</span>
+<span class="pc bpc" id="L29" title="1 of 4 branches missed.">            if (d == null || !d.getBuyerUsername().equals(me.getUsername())) throw new ServiceException(&quot;Deal not found.&quot;);</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">            if (!d.getStatus().isFinished()) throw new ServiceException(&quot;You can rate the seller once the deal is finished.&quot;);</span>
+<span class="fc bfc" id="L31" title="All 2 branches covered.">            if (forDealInternal(dealId).isPresent()) throw new ServiceException(&quot;You have already rated this deal.&quot;);</span>
+<span class="fc" id="L32">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L33">            Review r = new Review(s.store.nextId(&quot;V&quot;), d.getId(), d.getListingId(), me.getUsername(),</span>
+<span class="fc" id="L34">                    d.getSellerUsername(), stars, text, s.now());</span>
+<span class="fc" id="L35">            s.store.reviews().put(r.getId(), r);</span>
+<span class="fc" id="L36">            s.notifications().send(d.getSellerUsername(), NotificationCategory.REVIEW, &quot;New rating received&quot;,</span>
+<span class="fc" id="L37">                    me.getFullName() + &quot; rated you &quot; + stars + &quot;★ for \&quot;&quot; + s.store.listings().get(d.getListingId()).getTitle()</span>
+<span class="fc" id="L38">                            + &quot;\&quot;.&quot;, RelatedType.REVIEW, r.getId());</span>
+<span class="fc" id="L39">            return r;</span>
+        });
+    }
+
+    /**
+     * The rating given for a deal, for the deal's buyer (even when hidden: they still see what
+     * they wrote), its seller (unless hidden) and the Admin. Anyone else is refused.
+     */
+    public Optional&lt;Review&gt; forDeal(Session session, String dealId) {
+<span class="fc" id="L48">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L49">            User me = s.guard.require(session);</span>
+<span class="fc" id="L50">            Deal d = s.store.deals().get(dealId);</span>
+<span class="pc bpc" id="L51" title="1 of 2 branches missed.">            if (d == null) return Optional.&lt;Review&gt;empty();</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">            boolean admin = me.getRole() == UserRole.ADMIN;</span>
+<span class="fc" id="L53">            boolean buyer = d.getBuyerUsername().equals(me.getUsername());</span>
+<span class="fc bfc" id="L54" title="All 6 branches covered.">            if (!admin &amp;&amp; !buyer &amp;&amp; !d.getSellerUsername().equals(me.getUsername())) {</span>
+<span class="fc" id="L55">                throw new AccessDeniedException(&quot;You cannot view this deal.&quot;);</span>
+            }
+<span class="fc bfc" id="L57" title="All 6 branches covered.">            return forDealInternal(dealId).filter(r -&gt; admin || buyer || !r.isHidden());</span>
+        });
+    }
+
+    private Optional&lt;Review&gt; forDealInternal(String dealId) {
+<span class="fc" id="L62">        return s.store.reviews().values().stream().filter(r -&gt; r.getDealId().equals(dealId)).findFirst();</span>
+    }
+
+    /**
+     * One of the buyer's own reviews, hidden ones included (the buyer still sees what they wrote),
+     * e.g. to open it from a notification about a seller's reply or a moderation decision.
+     */
+    public Review own(Session buyer, String reviewId) {
+<span class="fc" id="L70">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L71">            Buyer me = s.guard.requireBuyer(buyer);</span>
+<span class="fc" id="L72">            Review r = s.store.reviews().get(reviewId);</span>
+<span class="pc bpc" id="L73" title="1 of 4 branches missed.">            if (r == null || !r.getBuyerUsername().equals(me.getUsername())) throw new ServiceException(&quot;This review no longer exists.&quot;);</span>
+<span class="fc" id="L74">            return r;</span>
+        });
+    }
+
+    /** A seller's visible reviews, newest first — shown to all users. */
+    public List&lt;Review&gt; visibleForSeller(String sellerUsername) {
+<span class="fc" id="L80">        return s.store.read(() -&gt; s.store.reviews().values().stream()</span>
+<span class="pc bpc" id="L81" title="1 of 4 branches missed.">                .filter(r -&gt; r.getSellerUsername().equals(sellerUsername) &amp;&amp; !r.isHidden())</span>
+<span class="fc" id="L82">                .sorted(Comparator.comparing(Review::getCreatedAt).reversed()).toList());</span>
+    }
+
+    /** Mean stars of the seller's non-hidden reviews; empty when there are none. */
+    public OptionalDouble averageRating(String sellerUsername) {
+<span class="fc" id="L87">        return s.store.read(() -&gt; s.store.reviews().values().stream()</span>
+<span class="pc bpc" id="L88" title="1 of 4 branches missed.">                .filter(r -&gt; r.getSellerUsername().equals(sellerUsername) &amp;&amp; !r.isHidden())</span>
+<span class="fc" id="L89">                .mapToInt(Review::getStars).average());</span>
+    }
+
+    public long ratingCount(String sellerUsername) {
+<span class="fc" id="L93">        return s.store.read(() -&gt; s.store.reviews().values().stream()</span>
+<span class="pc bpc" id="L94" title="2 of 4 branches missed.">                .filter(r -&gt; r.getSellerUsername().equals(sellerUsername) &amp;&amp; !r.isHidden()).count());</span>
+    }
+
+    /** One reply per review; sent to the buyer as a notification. */
+    public void reply(Session seller, String reviewId, String text) {
+<span class="fc" id="L99">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L100">        String reply = Validate.required(errors, text, &quot;Reply&quot;, AppConfig.REPLY_MAX);</span>
+<span class="fc" id="L101">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L102">            Review r = ownReview(seller, reviewId);</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            if (r.getSellerReply() != null) throw new ServiceException(&quot;You have already replied to this review.&quot;);</span>
+<span class="fc" id="L104">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L105">            r.setSellerReply(reply, s.now());</span>
+<span class="fc" id="L106">            s.notifications().send(r.getBuyerUsername(), NotificationCategory.REVIEW, &quot;Seller replied to your review&quot;,</span>
+<span class="fc" id="L107">                    s.users().displayName(r.getSellerUsername()) + &quot; replied: &quot; + reply, RelatedType.REVIEW, r.getId());</span>
+<span class="fc" id="L108">        });</span>
+<span class="fc" id="L109">    }</span>
+
+    /**
+     * Flags a review as inappropriate for the Admin to moderate. A review is flagged once: after
+     * the Admin has decided (kept it visible or hidden it), it cannot be flagged again. The flag
+     * reason is kept after that decision, which is how a reviewed flag is told apart.
+     */
+    public void flag(Session seller, String reviewId, String reason) {
+<span class="fc" id="L117">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L118">        String why = Validate.required(errors, reason, &quot;A reason&quot;, AppConfig.REASON_MAX);</span>
+<span class="fc" id="L119">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L120">            Review r = ownReview(seller, reviewId);</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            if (r.isFlagged()) throw new ServiceException(&quot;This review is already awaiting moderation.&quot;);</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            if (wasFlagged(r)) {</span>
+<span class="fc" id="L123">                throw new ServiceException(&quot;You have already flagged this review and the administrator has decided on it. &quot;</span>
+                        + &quot;A review can be flagged once.&quot;);
+            }
+<span class="fc" id="L126">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L127">            r.setFlag(true, why);</span>
+<span class="fc" id="L128">            s.notifications().sendToAdmins(NotificationCategory.REVIEW, &quot;Review flagged&quot;,</span>
+<span class="fc" id="L129">                    s.users().displayName(r.getSellerUsername()) + &quot; flagged a review by @&quot; + r.getBuyerUsername()</span>
+<span class="fc" id="L130">                            + &quot;. Reason: &quot; + why, RelatedType.REVIEW, r.getId());</span>
+<span class="fc" id="L131">        });</span>
+<span class="fc" id="L132">    }</span>
+
+    /** True once the seller has flagged the review, whether or not the Admin has decided on it yet. */
+    public static boolean wasFlagged(Review r) {
+<span class="pc bpc" id="L136" title="1 of 4 branches missed.">        return r.isFlagged() || r.getFlagReason() != null;</span>
+    }
+
+    private Review ownReview(Session seller, String reviewId) {
+<span class="fc" id="L140">        Seller me = s.guard.requireSeller(seller);</span>
+<span class="fc" id="L141">        Review r = s.store.reviews().get(reviewId);</span>
+<span class="pc bpc" id="L142" title="2 of 6 branches missed.">        if (r == null || r.isHidden() || !r.getSellerUsername().equals(me.getUsername())) {</span>
+<span class="fc" id="L143">            throw new ServiceException(&quot;Review not found.&quot;);</span>
+        }
+<span class="fc" id="L145">        return r;</span>
+    }
+
+    // ---------------------------------------------------------------- admin (Task 3.8)
+
+    /** Every review, newest first, hidden ones included. */
+    public List&lt;Review&gt; all(Session admin) {
+<span class="fc" id="L152">        return search(admin, RatingQuery.all());</span>
+    }
+
+    /**
+     * Seller Ratings Overview filters (Task 3.8, UC-A08); null or blank fields mean &quot;any&quot;. user is
+     * matched against the buyer's and the seller's username or name; the date range (both ends
+     * included) against the date of the rating.
+     */
+<span class="fc" id="L160">    public record RatingQuery(String user, Integer stars, LocalDate from, LocalDate to, boolean flaggedOnly) {</span>
+<span class="fc" id="L161">        public static RatingQuery all() { return new RatingQuery(null, null, null, null, false); }</span>
+    }
+
+    /** The ratings matching every criterion, newest first, hidden ones included. */
+    public List&lt;Review&gt; search(Session admin, RatingQuery q) {
+<span class="fc" id="L166">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L167" title="1 of 6 branches missed.">        if (q.stars() != null &amp;&amp; (q.stars() &lt; 1 || q.stars() &gt; 5)) errors.add(&quot;The rating score must be from 1 to 5 stars.&quot;);</span>
+<span class="fc" id="L168">        Search.dateRange(errors, q.from(), q.to());</span>
+<span class="fc" id="L169">        Validate.throwIfAny(errors);</span>
+<span class="fc" id="L170">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L171">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L172">            String user = Search.keyword(q.user());</span>
+<span class="fc" id="L173">            return s.store.reviews().values().stream()</span>
+<span class="fc bfc" id="L174" title="All 4 branches covered.">                    .filter(r -&gt; q.stars() == null || r.getStars() == q.stars())</span>
+<span class="fc bfc" id="L175" title="All 4 branches covered.">                    .filter(r -&gt; !q.flaggedOnly() || r.isFlagged())</span>
+<span class="fc" id="L176">                    .filter(r -&gt; Search.within(r.getCreatedAt(), q.from(), q.to()))</span>
+<span class="fc bfc" id="L177" title="All 4 branches covered.">                    .filter(r -&gt; Search.user(s, r.getBuyerUsername(), user) || Search.user(s, r.getSellerUsername(), user))</span>
+<span class="fc" id="L178">                    .sorted(Comparator.comparing(Review::getCreatedAt).reversed()).toList();</span>
+        });
+    }
+
+    /** One row of the overview: a seller's average over the visible ratings, and how many are hidden or flagged. */
+<span class="fc" id="L183">    public record SellerRatingSummary(String sellerUsername, String sellerName, OptionalDouble average,</span>
+                                      long visible, long hidden, long flagged) { }
+
+    /** Every seller who has received a rating, by name. */
+    public List&lt;SellerRatingSummary&gt; sellerSummaries(Session admin) {
+<span class="fc" id="L188">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L189">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L190">            Map&lt;String, List&lt;Review&gt;&gt; bySeller = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L191">            s.store.reviews().values().forEach(r -&gt; bySeller.computeIfAbsent(r.getSellerUsername(), k -&gt; new ArrayList&lt;&gt;()).add(r));</span>
+<span class="fc" id="L192">            return bySeller.entrySet().stream().map(e -&gt; {</span>
+<span class="fc" id="L193">                List&lt;Review&gt; rs = e.getValue();</span>
+<span class="fc" id="L194">                return new SellerRatingSummary(e.getKey(), s.users().displayName(e.getKey()),</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">                        rs.stream().filter(r -&gt; !r.isHidden()).mapToInt(Review::getStars).average(),</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">                        rs.stream().filter(r -&gt; !r.isHidden()).count(),</span>
+<span class="fc" id="L197">                        rs.stream().filter(Review::isHidden).count(),</span>
+<span class="fc" id="L198">                        rs.stream().filter(Review::isFlagged).count());</span>
+<span class="fc" id="L199">            }).sorted(Comparator.comparing(SellerRatingSummary::sellerName, String.CASE_INSENSITIVE_ORDER)).toList();</span>
+        });
+    }
+
+    /**
+     * The Admin decides a flagged rating is acceptable and keeps it visible: the flag is cleared
+     * (so it leaves the &quot;flagged only&quot; list) and the seller is told.
+     */
+    public void dismissFlag(Session admin, String reviewId) {
+<span class="fc" id="L208">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L209">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L210">            Review r = s.store.reviews().get(reviewId);</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">            if (r == null) throw new ServiceException(&quot;Review not found.&quot;);</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            if (!r.isFlagged()) throw new ServiceException(&quot;This rating is not flagged.&quot;);</span>
+<span class="fc" id="L213">            r.setFlag(false, r.getFlagReason());</span>
+<span class="fc" id="L214">            s.notifications().send(r.getSellerUsername(), NotificationCategory.REVIEW, &quot;Flag reviewed&quot;,</span>
+<span class="fc" id="L215">                    &quot;The administrator reviewed your flag on a &quot; + r.getStars() + &quot;★ review and kept the review visible.&quot;,</span>
+<span class="fc" id="L216">                    RelatedType.REVIEW, r.getId());</span>
+<span class="fc" id="L217">        });</span>
+<span class="fc" id="L218">    }</span>
+
+    /** Hides (resolving any flag) or unhides a review; both the seller and the buyer are notified. */
+    public void setHidden(Session admin, String reviewId, boolean hidden) {
+<span class="fc" id="L222">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L223">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L224">            Review r = s.store.reviews().get(reviewId);</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">            if (r == null) throw new ServiceException(&quot;Review not found.&quot;);</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            if (r.isHidden() == hidden) {</span>
+<span class="pc bpc" id="L227" title="1 of 2 branches missed.">                throw new ServiceException(&quot;This rating is already &quot; + (hidden ? &quot;hidden.&quot; : &quot;visible.&quot;));</span>
+            }
+<span class="fc" id="L229">            r.setHidden(hidden);</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">            if (hidden) r.setFlag(false, r.getFlagReason());</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">            String msg = &quot;The administrator &quot; + (hidden ? &quot;hid&quot; : &quot;restored&quot;) + &quot; a &quot; + r.getStars() + &quot;★ review.&quot;;</span>
+<span class="fc" id="L232">            s.notifications().send(r.getSellerUsername(), NotificationCategory.REVIEW, &quot;Review moderated&quot;, msg,</span>
+<span class="fc" id="L233">                    RelatedType.REVIEW, r.getId());</span>
+<span class="fc" id="L234">            s.notifications().send(r.getBuyerUsername(), NotificationCategory.REVIEW, &quot;Review moderated&quot;,</span>
+<span class="fc bfc" id="L235" title="All 2 branches covered.">                    &quot;The administrator &quot; + (hidden ? &quot;hid&quot; : &quot;restored&quot;) + &quot; your review.&quot;, RelatedType.REVIEW, r.getId());</span>
+<span class="fc" id="L236">        });</span>
+<span class="fc" id="L237">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

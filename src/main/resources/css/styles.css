@@ -1,0 +1,429 @@
+/* ============================================================
+   HKUST Marketplace – Global Stylesheet
+   Colors inspired by HKUST branding: Deep Blue (#003974) + Gold (#A68137)
+   ============================================================ */
+
+.root {
+    -fx-font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    -fx-font-size: 14px;
+    -fx-background-color: #f5f7fa;
+}
+
+/* ---------- Colour palette ---------- */
+* {
+    -hkust-blue: #003974;
+    -hkust-blue-dark: #00254d;
+    -hkust-gold: #A68137;
+    -hkust-gold-light: #c9a55c;
+    -hkust-light: #e8f0f8;
+    -card-bg: #ffffff;
+    -text-primary: #1a1a2e;
+    -text-secondary: #5a5a7a;
+    -success: #2e7d32;
+    -warning: #ed6c02;
+    -danger: #c62828;
+    -border: #d0d7e2;
+}
+
+/* ---------- Buttons ---------- */
+.button {
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-cursor: hand;
+    -fx-padding: 10 20 10 20;
+    -fx-font-weight: 600;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.08), 4, 0, 0, 1);
+}
+
+.btn-primary {
+    -fx-background-color: #003974;
+    -fx-text-fill: white;
+}
+.btn-primary:hover {
+    -fx-background-color: #00254d;
+}
+
+.btn-gold {
+    -fx-background-color: #A68137;
+    -fx-text-fill: white;
+}
+.btn-gold:hover {
+    -fx-background-color: #8a6b2c;
+}
+
+.btn-outline {
+    -fx-background-color: transparent;
+    -fx-border-color: #003974;
+    -fx-border-width: 1.5;
+    -fx-text-fill: #003974;
+}
+.btn-outline:hover {
+    -fx-background-color: #e8f0f8;
+}
+
+.btn-danger {
+    -fx-background-color: #c62828;
+    -fx-text-fill: white;
+}
+.btn-danger:hover {
+    -fx-background-color: #a01f1f;
+}
+
+.btn-success {
+    -fx-background-color: #2e7d32;
+    -fx-text-fill: white;
+}
+.btn-success:hover {
+    -fx-background-color: #1b5e20;
+}
+
+.btn-sm {
+    -fx-padding: 6 12 6 12;
+    -fx-font-size: 12px;
+}
+
+/* ---------- Text Fields ---------- */
+.text-field, .password-field, .text-area, .combo-box {
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-border-color: #d0d7e2;
+    -fx-border-width: 1.5;
+    -fx-background-color: white;
+    -fx-padding: 10 14;
+    -fx-prompt-text-fill: #9aa0b0;
+}
+.text-field:focused, .password-field:focused, .text-area:focused, .combo-box:focused {
+    -fx-border-color: #003974;
+    -fx-effect: dropshadow(gaussian, rgba(0,57,116,0.25), 6, 0, 0, 0);
+}
+/* The default theme shades the top of a text area's content; with the padding above, that shade
+   shows as a grey line inside the box. A plain background, focused or not, removes it. */
+.text-area .content, .text-area:focused .content {
+    -fx-background-color: white;
+    -fx-background-radius: 0;
+}
+
+/* ---------- Cards ---------- */
+.card {
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.08), 10, 0, 0, 3);
+    -fx-padding: 20;
+}
+
+.card-hover:hover {
+    -fx-effect: dropshadow(gaussian, rgba(0,57,116,0.18), 14, 0, 0, 4);
+    -fx-cursor: hand;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+    -fx-background-color: #003974;
+    -fx-min-width: 17em; /* at least this wide (in em, so it follows the font); wider if its buttons need it */
+}
+
+.sidebar-btn {
+    -fx-background-color: transparent;
+    -fx-text-fill: #c5d4e8;
+    -fx-alignment: CENTER_LEFT;
+    -fx-padding: 14 20;
+    -fx-font-size: 14px;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-effect: null;
+}
+.sidebar-btn:hover {
+    -fx-background-color: rgba(255,255,255,0.1);
+    -fx-text-fill: white;
+}
+.sidebar-btn-active {
+    -fx-background-color: rgba(166,129,55,0.35);
+    -fx-text-fill: white;
+    -fx-border-color: #A68137;
+    -fx-border-width: 0 0 0 4;
+}
+
+/* ---------- Top bar ---------- */
+.top-bar {
+    -fx-background-color: white;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.06), 6, 0, 0, 2);
+    -fx-padding: 12 24;
+}
+
+/* ---------- Labels ---------- */
+.title-label {
+    -fx-font-size: 26px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #003974;
+}
+.subtitle-label {
+    -fx-font-size: 15px;
+    -fx-text-fill: #5a5a7a;
+}
+.section-title {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1a1a2e;
+}
+
+/* ---------- Status badges ---------- */
+.badge {
+    -fx-background-radius: 12;
+    -fx-padding: 4 10;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+.badge-live {
+    -fx-background-color: #e8f5e9;
+    -fx-text-fill: #2e7d32;
+}
+.badge-pending {
+    -fx-background-color: #fff3e0;
+    -fx-text-fill: #ed6c02;
+}
+.badge-sold {
+    -fx-background-color: #e3f2fd;
+    -fx-text-fill: #1565c0;
+}
+.badge-rejected {
+    -fx-background-color: #ffebee;
+    -fx-text-fill: #c62828;
+}
+
+/* ---------- Table ---------- */
+.table-view {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+.table-view .column-header-background {
+    -fx-background-color: #e8f0f8;
+}
+.table-view .column-header {
+    -fx-background-color: transparent;
+    -fx-text-fill: #003974;
+    -fx-font-weight: bold;
+}
+.table-row-cell:selected {
+    -fx-background-color: #e8f0f8;
+}
+
+/* ---------- Welcome / Auth screens ---------- */
+.auth-pane {
+    -fx-background-color: white;
+    -fx-background-radius: 16;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.12), 20, 0, 0, 6);
+    -fx-padding: 40;
+}
+
+.welcome-bg {
+    -fx-background-color: linear-gradient(to bottom right, #003974, #001f3f);
+}
+
+.role-card {
+    -fx-background-color: white;
+    -fx-background-radius: 16;
+    -fx-padding: 30 40;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.15), 16, 0, 0, 4);
+    -fx-cursor: hand;
+}
+.role-card:hover {
+    -fx-effect: dropshadow(gaussian, rgba(166,129,55,0.4), 20, 0, 0, 6);
+    -fx-scale-x: 1.03;
+    -fx-scale-y: 1.03;
+}
+
+/* ---------- ScrollPane ---------- */
+.scroll-pane {
+    -fx-background-color: transparent;
+}
+.scroll-pane > .viewport {
+    -fx-background-color: transparent;
+}
+
+/* ---------- Listing card ---------- */
+.listing-card {
+    -fx-pref-width: 18em;
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-padding: 16;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.07), 8, 0, 0, 2);
+}
+.listing-card:hover {
+    -fx-effect: dropshadow(gaussian, rgba(0,57,116,0.2), 12, 0, 0, 3);
+}
+
+/* ---------- Notification item ---------- */
+.notif-item {
+    -fx-background-color: white;
+    -fx-background-radius: 10;
+    -fx-padding: 14 18;
+    -fx-border-color: #e8f0f8;
+    -fx-border-width: 0 0 0 4;
+    -fx-border-color: #A68137;
+}
+
+/* ---------- Misc ---------- */
+.separator *.line {
+    -fx-border-style: solid;
+    -fx-border-width: 0 0 1 0;
+    -fx-border-color: #d0d7e2;
+}
+
+.hyperlink {
+    -fx-text-fill: #003974;
+    -fx-border-color: transparent;
+}
+.hyperlink:hover {
+    -fx-text-fill: #A68137;
+}
+
+/* ============================================================
+   Shared components (ui package) — used by all three portals
+   ============================================================ */
+.text-strong { -fx-font-weight: bold; -fx-text-fill: #1a1a2e; }
+.text-muted { -fx-text-fill: #5a5a7a; -fx-font-size: 13px; }
+.text-small { -fx-text-fill: #9aa0b0; -fx-font-size: 11px; }
+.text-danger { -fx-text-fill: #c62828; } /* after .text-small, so a small reason line is red */
+.field-label { -fx-font-weight: 600; -fx-text-fill: #1a1a2e; -fx-font-size: 13px; }
+.card-title { -fx-font-size: 15px; }
+.price { -fx-text-fill: #003974; -fx-font-size: 15px; }
+.clickable { -fx-cursor: hand; }
+.page-scroll { -fx-background-color: transparent; }
+
+.field-error, .field-error.combo-box, .field-error.text-area {
+    -fx-border-color: #c62828;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 8;
+}
+.form-errors {
+    -fx-text-fill: #c62828;
+    -fx-background-color: #ffebee;
+    -fx-background-radius: 8;
+    -fx-padding: 10 14;
+    -fx-font-size: 13px;
+}
+.form-success {
+    -fx-text-fill: #2e7d32;
+    -fx-background-color: #e8f5e9;
+    -fx-background-radius: 8;
+    -fx-padding: 10 14;
+    -fx-font-size: 13px;
+}
+
+.btn-xs { -fx-padding: 2 7 2 7; -fx-font-size: 11px; }
+
+.badge-reserved { -fx-background-color: #ede7f6; -fx-text-fill: #5e35b1; }
+.badge-neutral { -fx-background-color: #eceff1; -fx-text-fill: #455a64; }
+
+.metric-card { -fx-min-width: 10.7em; -fx-padding: 16; } /* equal-looking cards; wider if the figure needs it */
+.metric-value { -fx-font-size: 28px; -fx-font-weight: bold; }
+
+.empty-state { -fx-padding: 40; }
+.empty-icon { -fx-font-size: 40px; }
+
+.photo-frame {
+    -fx-background-color: #eef2f7;
+    -fx-background-radius: 8;
+    -fx-border-color: #d0d7e2;
+    -fx-border-radius: 8;
+}
+.photo-placeholder { -fx-font-size: 26px; -fx-text-fill: #9aa0b0; }
+
+.notif-unread { -fx-background-color: #fffaf0; }
+.unread { -fx-text-fill: #003974; }
+.notif-item:hover { -fx-effect: dropshadow(gaussian, rgba(0,57,116,0.15), 8, 0, 0, 2); }
+
+.chat-panel { -fx-background-color: white; -fx-background-radius: 12; -fx-padding: 16; }
+.chat-scroll { -fx-background-color: #f5f7fa; -fx-background-radius: 8; -fx-padding: 8; }
+.chat-scroll > .viewport { -fx-background-color: #f5f7fa; }
+.chat-bubble { -fx-background-radius: 12; -fx-padding: 8 12; }
+.chat-bubble-me { -fx-background-color: #003974; }
+.chat-bubble-me > .label { -fx-text-fill: white; }
+.chat-bubble-me > .text-small { -fx-text-fill: #c5d4e8; }
+.chat-bubble-other { -fx-background-color: white; -fx-border-color: #d0d7e2; -fx-border-radius: 12; }
+.chat-offer { -fx-border-color: #A68137; -fx-border-width: 2; -fx-border-radius: 12; }
+
+.thread-item { -fx-background-color: white; -fx-background-radius: 10; -fx-padding: 10 12; -fx-cursor: hand; }
+.thread-item:hover { -fx-background-color: #e8f0f8; }
+.thread-selected { -fx-background-color: #e8f0f8; -fx-border-color: #003974; -fx-border-width: 0 0 0 3; }
+
+.sidebar-count {
+    -fx-background-color: #A68137;
+    -fx-text-fill: white;
+    -fx-background-radius: 10;
+    -fx-padding: 1 7;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+.tab-pane .tab { -fx-padding: 6 14; }
+.tab-pane .tab:selected { -fx-background-color: #003974; }
+.tab-pane .tab:selected .tab-label { -fx-text-fill: white; }
+
+/* ---------- Admin Portal (Task 3) ---------- */
+/* The item opened from a notification is outlined in HKUST gold. */
+.card-focus {
+    -fx-border-color: #A68137;
+    -fx-border-width: 2;
+    -fx-border-radius: 12;
+}
+.filter-bar {
+    -fx-background-color: white;
+    -fx-background-radius: 10;
+    -fx-padding: 10 12;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.05), 6, 0, 0, 1);
+}
+.stars { -fx-text-fill: #A68137; -fx-font-size: 15px; }
+.fact-label { -fx-text-fill: #5a5a7a; -fx-font-weight: 600; -fx-font-size: 12px; }
+.admin-table { -fx-background-color: white; -fx-background-radius: 10; }
+.admin-table .table-row-cell { -fx-cell-size: 34; }
+.quote { -fx-text-fill: #33334d; -fx-font-style: italic; }
+
+/* ---------- HKUST logo (ui.Logo, drawn from images/hkust_logo.svg) ---------- */
+/* Heights in em, so the logo follows the font size; the width comes from the SVG's proportions. */
+.logo { -fx-pref-height: 2.8em; }
+.logo-medium { -fx-pref-height: 3.5em; }
+.logo-large { -fx-pref-height: 6.4em; }
+/* Reversed form on navy backgrounds (sidebars, welcome screen): the navy parts are drawn white. */
+.logo-on-dark .logo-dark { -fx-fill: white; }
+
+/* ---------- Sizes in em (they follow the font size) ---------- */
+/* Photo frames (ui.PhotoView.Size); the picture is decoded at the frame's size. */
+.photo-thumb { -fx-pref-width: 6.4em; -fx-pref-height: 4.9em; }
+.photo-gallery { -fx-pref-width: 8.2em; -fx-pref-height: 6.2em; }
+.photo-cover { -fx-pref-height: 9.3em; } /* as wide as its card */
+.photo-large { -fx-pref-width: 16em; -fx-pref-height: 12em; } /* a listing's detail page */
+/* Every dialog: wide enough that its message does not wrap into a narrow column. */
+.dialog-pane { -fx-min-width: 30em; }
+
+/* ---------- Seller inbox and listings ---------- */
+.chat-split { -fx-background-color: transparent; -fx-padding: 0.85em 0 0 0; -fx-box-border: transparent; }
+.chat-split > .split-pane-divider { -fx-background-color: transparent; -fx-padding: 0 0.5em; }
+/* Edit / Delete on a locked listing: muted, but they still say why when clicked (UC-S03 A2). */
+.btn-locked { -fx-opacity: 0.55; }
+
+/* ---------- Buyer Portal (Task 1) ---------- */
+/* A short note on a listing page or in My Deals: the buyer's own open request, a counter-offer. */
+.note-box {
+    -fx-background-color: #f4f6fb;
+    -fx-background-radius: 8;
+    -fx-border-color: #d0d7e2;
+    -fx-border-radius: 8;
+    -fx-padding: 0.6em 0.85em;
+}
+/* One review in a list, with a thin rule above it. */
+.review-item {
+    -fx-border-color: #e3e8f0 transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 0.6em 0 0 0;
+}
+/* The rating form's star picker. */
+.star-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #A68137;
+    -fx-font-size: 1.9em;
+    -fx-padding: 0 0.1em;
+    -fx-cursor: hand;
+}
+.star-button:hover { -fx-text-fill: #c99a3d; }
+.star-button:focused { -fx-background-color: rgba(166, 129, 55, 0.14); -fx-background-radius: 6; }

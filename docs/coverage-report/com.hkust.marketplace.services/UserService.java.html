@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">UserService.java</span></div><h1>UserService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.PasswordHasher;
+import com.hkust.marketplace.security.PasswordPolicy;
+import com.hkust.marketplace.security.Session;
+import com.hkust.marketplace.utils.AppConfig;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * Profiles (Tasks 1.7, 2.6, 3.4) and the Admin's user management (Task 3.3).
+ * Deleting a user is a soft delete: the account is marked DELETED, its personal details and
+ * password are erased and the username stays reserved; deals, reviews and chats are kept and
+ * shown as from &quot;Deleted user&quot;.
+ */
+public final class UserService {
+    private final Services s;
+
+<span class="fc" id="L21">    UserService(Services s) { this.s = s; }</span>
+
+    // ---------------------------------------------------------------- read
+
+    /** Any account, deleted ones included, with everything stored about it: for the Admin only. */
+    public Optional&lt;User&gt; find(Session admin, String username) {
+<span class="fc" id="L27">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L28">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L29">            return s.store.user(username);</span>
+        });
+    }
+
+    /**
+     * What any logged-in user may see of a buyer or seller (a seller's public profile, whether an
+     * account is active). It holds no password hash, and admin accounts are never shown.
+     */
+<span class="fc" id="L37">    public record PublicProfile(String username, String displayName, UserRole role, boolean active,</span>
+                                LocalDateTime registeredAt, String bio, List&lt;MeetupLocation&gt; meetupLocations) { }
+
+    public Optional&lt;PublicProfile&gt; profile(Session session, String username) {
+<span class="fc" id="L41">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L42">            s.guard.require(session);</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">            return s.store.user(username).filter(u -&gt; u.getRole() != UserRole.ADMIN).map(u -&gt; new PublicProfile(</span>
+<span class="fc" id="L44">                    u.getUsername(), u.getDisplayName(), u.getRole(), u.isActive(), u.getRegisteredAt(),</span>
+<span class="pc bpc" id="L45" title="1 of 2 branches missed.">                    u instanceof Seller seller ? seller.getBio() : null,</span>
+<span class="pc bpc" id="L46" title="1 of 2 branches missed.">                    u instanceof Seller seller ? seller.getPreferredMeetupLocations() : List.of()));</span>
+        });
+    }
+
+    /** The caller's own account. */
+    public User me(Session session) {
+<span class="fc" id="L52">        return s.store.read(() -&gt; s.guard.require(session));</span>
+    }
+
+    /** Name to show for a username (&quot;Deleted user&quot; for deleted accounts). */
+    public String displayName(String username) {
+<span class="fc" id="L57">        return s.store.read(() -&gt; s.store.user(username).map(User::getDisplayName).orElse(User.DELETED_NAME));</span>
+    }
+
+    // ---------------------------------------------------------------- own profile
+
+    public void updateBuyerProfile(Session session, String fullName, String residenceHall) {
+<span class="fc" id="L63">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L64">        String name = Validate.required(errors, fullName, &quot;Full name&quot;, AppConfig.FULL_NAME_MAX);</span>
+<span class="pc bpc" id="L65" title="1 of 4 branches missed.">        if (residenceHall != null &amp;&amp; !ResidenceHalls.ALL.contains(residenceHall)) errors.add(&quot;Please choose a residence from the list.&quot;);</span>
+<span class="fc" id="L66">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L67">            Buyer b = s.guard.requireBuyer(session);</span>
+<span class="fc" id="L68">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L69">            b.setFullName(name);</span>
+<span class="fc" id="L70">            b.setResidenceHall(residenceHall);</span>
+<span class="fc" id="L71">            notifyAdminOfUpdate(b);</span>
+<span class="fc" id="L72">        });</span>
+<span class="fc" id="L73">    }</span>
+
+    public void updateSellerProfile(Session session, String fullName, String bio, List&lt;MeetupLocation&gt; meetups) {
+<span class="fc" id="L76">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L77">        String name = Validate.required(errors, fullName, &quot;Full name&quot;, AppConfig.FULL_NAME_MAX);</span>
+<span class="fc" id="L78">        String cleanBio = Validate.optional(errors, bio, &quot;Bio&quot;, AppConfig.BIO_MAX);</span>
+<span class="fc" id="L79">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L80">            Seller seller = s.guard.requireSeller(session);</span>
+<span class="fc" id="L81">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L82">            seller.setFullName(name);</span>
+<span class="fc" id="L83">            seller.setBio(cleanBio);</span>
+<span class="fc" id="L84">            seller.setPreferredMeetupLocations(meetups);</span>
+<span class="fc" id="L85">            notifyAdminOfUpdate(seller);</span>
+<span class="fc" id="L86">        });</span>
+<span class="fc" id="L87">    }</span>
+
+    public void updateAdminProfile(Session session, String fullName) {
+<span class="fc" id="L90">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L91">        String name = Validate.required(errors, fullName, &quot;Full name&quot;, AppConfig.FULL_NAME_MAX);</span>
+<span class="fc" id="L92">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L93">            Admin a = s.guard.requireAdmin(session);</span>
+<span class="fc" id="L94">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L95">            a.setFullName(name);</span>
+<span class="fc" id="L96">        });</span>
+<span class="fc" id="L97">    }</span>
+
+    /** Any role. Verifies the current password; the new one must be strong, different and confirmed. */
+    public void changePassword(Session session, String current, String newPassword, String confirm) {
+<span class="fc" id="L101">        String stored = s.store.read(() -&gt; s.guard.require(session).getPasswordHash());</span>
+<span class="fc bfc" id="L102" title="All 4 branches covered.">        if (!PasswordHasher.verify(current == null ? &quot;&quot; : current, stored)) {</span>
+<span class="fc" id="L103">            throw new ValidationException(&quot;Current password is incorrect.&quot;);</span>
+        }
+<span class="fc" id="L105">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L106" title="1 of 4 branches missed.">        if (newPassword == null || newPassword.isEmpty()) {</span>
+<span class="fc" id="L107">            errors.add(&quot;New password is required.&quot;);</span>
+        } else {
+<span class="fc" id="L109">            List&lt;String&gt; unmet = PasswordPolicy.unmetRules(newPassword);</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            if (!unmet.isEmpty()) errors.add(&quot;New password is too weak. It needs &quot; + String.join(&quot;, &quot;, unmet) + &quot;.&quot;);</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">            else if (newPassword.equals(current)) errors.add(&quot;New password must be different from the current one.&quot;);</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">            else if (!newPassword.equals(confirm)) errors.add(&quot;Passwords do not match.&quot;);</span>
+        }
+<span class="fc" id="L114">        Validate.throwIfAny(errors);</span>
+<span class="fc" id="L115">        String hash = PasswordHasher.hash(newPassword);</span>
+<span class="fc" id="L116">        s.store.write(() -&gt; s.guard.require(session).setPasswordHash(hash));</span>
+<span class="fc" id="L117">    }</span>
+
+    private void notifyAdminOfUpdate(User u) {
+<span class="fc" id="L120">        s.notifications().sendToAdmins(NotificationCategory.ACCOUNT, &quot;Account updated&quot;,</span>
+<span class="fc" id="L121">                u.getFullName() + &quot; (@&quot; + u.getUsername() + &quot;) updated their profile.&quot;, RelatedType.USER, u.getUsername());</span>
+<span class="fc" id="L122">    }</span>
+
+    // ---------------------------------------------------------------- admin (Task 3.3)
+
+    /** All buyers and sellers except deleted ones, newest first. */
+    public List&lt;User&gt; listUsers(Session admin) {
+<span class="fc" id="L128">        return searchUsers(admin, UserQuery.all());</span>
+    }
+
+    /** Manage All Users filters (Task 3.3); null or blank fields mean &quot;any&quot;. */
+<span class="fc" id="L132">    public record UserQuery(String keyword, UserRole role, AccountStatus status) {</span>
+<span class="fc" id="L133">        public static UserQuery all() { return new UserQuery(null, null, null); }</span>
+    }
+
+    /**
+     * Buyers and sellers (never admins or deleted accounts) matching the filters, newest first.
+     * The keyword is matched against the username and the full name.
+     */
+    public List&lt;User&gt; searchUsers(Session admin, UserQuery q) {
+<span class="fc" id="L141">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L142">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L143">            String kw = Search.keyword(q.keyword());</span>
+<span class="fc" id="L144">            return s.store.users().values().stream()</span>
+<span class="fc bfc" id="L145" title="All 4 branches covered.">                    .filter(u -&gt; u.getRole() != UserRole.ADMIN &amp;&amp; !u.isDeleted())</span>
+<span class="fc bfc" id="L146" title="All 4 branches covered.">                    .filter(u -&gt; q.role() == null || u.getRole() == q.role())</span>
+<span class="fc bfc" id="L147" title="All 4 branches covered.">                    .filter(u -&gt; q.status() == null || u.getAccountStatus() == q.status())</span>
+<span class="fc bfc" id="L148" title="All 4 branches covered.">                    .filter(u -&gt; Search.contains(u.getUsername(), kw) || Search.contains(u.getFullName(), kw))</span>
+<span class="fc" id="L149">                    .sorted(Comparator.comparing(User::getRegisteredAt).reversed())</span>
+<span class="fc" id="L150">                    .toList();</span>
+        });
+    }
+
+    /** Active sellers by name: the Admin can add a listing only on behalf of one of them (UC-A07 S1). */
+    public List&lt;Seller&gt; activeSellers(Session admin) {
+<span class="fc" id="L156">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L157">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L158">            return s.store.users().values().stream()</span>
+<span class="fc bfc" id="L159" title="All 4 branches covered.">                    .filter(u -&gt; u instanceof Seller &amp;&amp; u.isActive())</span>
+<span class="fc" id="L160">                    .map(u -&gt; (Seller) u)</span>
+<span class="fc" id="L161">                    .sorted(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER))</span>
+<span class="fc" id="L162">                    .toList();</span>
+        });
+    }
+
+    /**
+     * What the Admin's VIEW activity shows about a user (UC-A03 step 3.1) and what the DELETE
+     * warning needs: their listings (sellers), deals as buyer or seller, ratings received
+     * (hidden ones included) and given, the average of the visible ratings, the open requests
+     * that deletion would cancel, the listings it would remove, and whether a deal is in progress.
+     */
+<span class="fc" id="L172">    public record UserOverview(User user, List&lt;Listing&gt; listings, List&lt;Deal&gt; deals, List&lt;Review&gt; ratingsReceived,</span>
+                               List&lt;Review&gt; ratingsGiven, OptionalDouble averageRating, long openRequests,
+                               long listingsToRemove, boolean dealInProgress) { }
+
+    public UserOverview overview(Session admin, String username) {
+<span class="fc" id="L177">        return s.store.read(() -&gt; {</span>
+<span class="fc" id="L178">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L179">            User u = existing(username);</span>
+<span class="fc" id="L180">            String name = u.getUsername();</span>
+<span class="fc" id="L181">            List&lt;Listing&gt; listings = s.store.listings().values().stream()</span>
+<span class="fc" id="L182">                    .filter(l -&gt; l.getSellerUsername().equals(name))</span>
+<span class="fc" id="L183">                    .sorted(Comparator.comparing(Listing::getSubmittedAt).reversed()).toList();</span>
+<span class="fc" id="L184">            List&lt;Deal&gt; deals = s.store.deals().values().stream()</span>
+<span class="pc bpc" id="L185" title="1 of 4 branches missed.">                    .filter(d -&gt; d.getBuyerUsername().equals(name) || d.getSellerUsername().equals(name))</span>
+<span class="fc" id="L186">                    .sorted(Comparator.comparing(Deal::getStartDate).reversed()).toList();</span>
+<span class="fc" id="L187">            Comparator&lt;Review&gt; newest = Comparator.comparing(Review::getCreatedAt).reversed();</span>
+<span class="fc" id="L188">            List&lt;Review&gt; received = s.store.reviews().values().stream()</span>
+<span class="pc" id="L189">                    .filter(r -&gt; r.getSellerUsername().equals(name)).sorted(newest).toList();</span>
+<span class="fc" id="L190">            List&lt;Review&gt; given = s.store.reviews().values().stream()</span>
+<span class="pc" id="L191">                    .filter(r -&gt; r.getBuyerUsername().equals(name)).sorted(newest).toList();</span>
+<span class="fc" id="L192">            long openRequests = s.store.requests().values().stream()</span>
+<span class="fc bfc" id="L193" title="All 4 branches covered.">                    .filter(r -&gt; r.isOpen() &amp;&amp; (r.getBuyerUsername().equals(name)</span>
+<span class="pc bpc" id="L194" title="1 of 2 branches missed.">                            || s.store.listings().get(r.getListingId()).getSellerUsername().equals(name)))</span>
+<span class="fc" id="L195">                    .count();</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">            long toRemove = listings.stream().filter(l -&gt; !l.getStatus().isLocked()).count();</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">            boolean inProgress = deals.stream().anyMatch(d -&gt; d.getStatus() == DealStatus.IN_PROGRESS);</span>
+<span class="fc" id="L198">            return new UserOverview(u, listings, deals, received, given, s.reviews().averageRating(name),</span>
+                    openRequests, toRemove, inProgress);
+        });
+    }
+
+    /** Admin adds a buyer or seller account (project brief: &quot;manage all users ... add&quot;). */
+    public User adminCreateUser(Session admin, AuthService.Registration form) {
+<span class="nc" id="L205">        s.store.read(() -&gt; s.guard.requireAdmin(admin));</span>
+<span class="nc" id="L206">        return s.auth().register(form);</span>
+    }
+
+    /**
+     * Admin edits a user's details; the username cannot change. The full name is required; a null
+     * residence (buyer) and a blank or null bio (seller) clear them; null meetups leave a seller's
+     * meet-up locations unchanged.
+     */
+    public void adminEditUser(Session admin, String username, String fullName, String residenceHall,
+                              String bio, List&lt;MeetupLocation&gt; meetups) {
+<span class="fc" id="L216">        List&lt;String&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L217">        String name = Validate.required(errors, fullName, &quot;Full name&quot;, AppConfig.FULL_NAME_MAX);</span>
+<span class="fc" id="L218">        String cleanBio = Validate.optional(errors, bio, &quot;Bio&quot;, AppConfig.BIO_MAX);</span>
+<span class="fc bfc" id="L219" title="All 4 branches covered.">        if (residenceHall != null &amp;&amp; !ResidenceHalls.ALL.contains(residenceHall)) errors.add(&quot;Please choose a residence from the list.&quot;);</span>
+<span class="fc" id="L220">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L221">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L222">            User u = existing(username);</span>
+<span class="fc" id="L223">            Validate.throwIfAny(errors);</span>
+<span class="fc" id="L224">            u.setFullName(name);</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">            if (u instanceof Buyer b) b.setResidenceHall(residenceHall);</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            if (u instanceof Seller seller) {</span>
+<span class="fc" id="L227">                seller.setBio(cleanBio);</span>
+<span class="pc bpc" id="L228" title="1 of 2 branches missed.">                if (meetups != null) seller.setPreferredMeetupLocations(meetups);</span>
+            }
+<span class="fc" id="L230">            s.notifications().send(u.getUsername(), NotificationCategory.ACCOUNT, &quot;Account details changed&quot;,</span>
+<span class="fc" id="L231">                    &quot;The administrator updated your account details.&quot;, RelatedType.USER, u.getUsername());</span>
+<span class="fc" id="L232">        });</span>
+<span class="fc" id="L233">    }</span>
+
+    /**
+     * Deactivates or reactivates an account. A deactivated user cannot log in and a deactivated
+     * seller's listings are hidden from the marketplace; deals in progress continue. A deactivated
+     * buyer's open requests are cancelled (and the sellers told), since the buyer can no longer
+     * follow them up; a pending claim would otherwise keep a giveaway from everyone else. A
+     * deactivated seller's open requests are cancelled the same way (and the buyers told): the
+     * seller can no longer accept or decline them, and a pending claim would lock the giveaway.
+     */
+    public void setActive(Session admin, String username, boolean active) {
+<span class="fc" id="L244">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L245">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L246">            User u = existing(username);</span>
+<span class="fc bfc" id="L247" title="All 2 branches covered.">            u.setAccountStatus(active ? AccountStatus.ACTIVE : AccountStatus.DEACTIVATED);</span>
+<span class="fc bfc" id="L248" title="All 4 branches covered.">            if (!active &amp;&amp; u instanceof Buyer) cancelRequestsBy(u.getUsername(), &quot;the buyer's account was deactivated&quot;);</span>
+<span class="fc bfc" id="L249" title="All 4 branches covered.">            if (!active &amp;&amp; u instanceof Seller) {</span>
+<span class="fc" id="L250">                s.store.listings().values().stream()</span>
+<span class="fc" id="L251">                        .filter(l -&gt; l.getSellerUsername().equals(u.getUsername()))</span>
+<span class="fc" id="L252">                        .forEach(l -&gt; s.requests().cancelOpenRequests(l, &quot;the seller's account was deactivated&quot;));</span>
+            }
+<span class="fc" id="L254">        });</span>
+<span class="fc" id="L255">    }</span>
+
+    /** Cancels the buyer's open requests and tells each seller why (inside a write). */
+    private void cancelRequestsBy(String buyer, String why) {
+<span class="fc" id="L259">        s.store.requests().values().stream()</span>
+<span class="pc bpc" id="L260" title="1 of 4 branches missed.">                .filter(r -&gt; r.isOpen() &amp;&amp; r.getBuyerUsername().equals(buyer))</span>
+<span class="fc" id="L261">                .toList()</span>
+<span class="fc" id="L262">                .forEach(r -&gt; {</span>
+<span class="fc" id="L263">                    r.setStatus(RequestStatus.CANCELLED);</span>
+<span class="fc" id="L264">                    r.setRespondedAt(s.now());</span>
+<span class="fc" id="L265">                    Listing l = s.store.listings().get(r.getListingId());</span>
+<span class="fc" id="L266">                    String kind = AuthService.withArticle(r.getKind().toLowerCase());</span>
+<span class="fc" id="L267">                    s.notifications().send(l.getSellerUsername(), NotificationCategory.DEAL, &quot;Request cancelled&quot;,</span>
+<span class="fc" id="L268">                            Character.toUpperCase(kind.charAt(0)) + kind.substring(1) + &quot; on \&quot;&quot; + l.getTitle()</span>
+<span class="fc" id="L269">                                    + &quot;\&quot; was cancelled because &quot; + why + &quot;.&quot;, RelatedType.REQUEST, r.getId());</span>
+<span class="fc" id="L270">                });</span>
+<span class="fc" id="L271">    }</span>
+
+    /** Soft delete (see class comment). Refused while the user has a deal in progress. */
+    public void deleteUser(Session admin, String username) {
+<span class="fc" id="L275">        s.store.write(() -&gt; {</span>
+<span class="fc" id="L276">            s.guard.requireAdmin(admin);</span>
+<span class="fc" id="L277">            User u = existing(username);</span>
+<span class="fc" id="L278">            String name = u.getUsername();</span>
+<span class="fc bfc" id="L279" title="All 2 branches covered.">            boolean dealInProgress = s.store.deals().values().stream().anyMatch(d -&gt; d.getStatus() == DealStatus.IN_PROGRESS</span>
+<span class="pc bpc" id="L280" title="3 of 4 branches missed.">                    &amp;&amp; (d.getBuyerUsername().equals(name) || d.getSellerUsername().equals(name)));</span>
+<span class="fc bfc" id="L281" title="All 2 branches covered.">            if (dealInProgress) {</span>
+<span class="fc" id="L282">                throw new ServiceException(&quot;This user has a deal in progress and cannot be deleted until it is &quot;</span>
+                        + &quot;completed or returned. Deactivate the account instead.&quot;);
+            }
+<span class="fc bfc" id="L285" title="All 2 branches covered.">            if (u instanceof Seller) {</span>
+<span class="fc" id="L286">                s.store.listings().values().stream()</span>
+<span class="fc bfc" id="L287" title="All 4 branches covered.">                        .filter(l -&gt; l.getSellerUsername().equals(name) &amp;&amp; !l.getStatus().isLocked())</span>
+<span class="fc" id="L288">                        .forEach(l -&gt; {</span>
+<span class="fc" id="L289">                            s.requests().cancelOpenRequests(l, &quot;the seller's account was deleted&quot;);</span>
+<span class="fc" id="L290">                            l.setStatus(ListingStatus.REMOVED);</span>
+<span class="fc" id="L291">                            l.setRemovalReason(&quot;Seller account deleted&quot;);</span>
+<span class="fc" id="L292">                            s.reports().resolveAll(l.getId()); // the listing is gone: nothing left to moderate</span>
+<span class="fc" id="L293">                        });</span>
+            }
+<span class="fc" id="L295">            cancelRequestsBy(name, &quot;the buyer's account was deleted&quot;);</span>
+<span class="fc" id="L296">            u.setAccountStatus(AccountStatus.DELETED);</span>
+<span class="fc" id="L297">            u.setFullName(User.DELETED_NAME);</span>
+<span class="fc" id="L298">            u.setPasswordHash(null);</span>
+<span class="fc bfc" id="L299" title="All 2 branches covered.">            if (u instanceof Buyer b) b.setResidenceHall(null);</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">            if (u instanceof Seller seller) {</span>
+<span class="fc" id="L301">                seller.setBio(null);</span>
+<span class="fc" id="L302">                seller.setPreferredMeetupLocations(List.of());</span>
+            }
+<span class="fc" id="L304">        });</span>
+<span class="fc" id="L305">    }</span>
+
+    private User existing(String username) {
+<span class="fc" id="L308">        User u = s.store.user(username).orElse(null);</span>
+<span class="pc bpc" id="L309" title="1 of 6 branches missed.">        if (u == null || u.isDeleted() || u.getRole() == UserRole.ADMIN) throw new ServiceException(&quot;User not found.&quot;);</span>
+<span class="fc" id="L310">        return u;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

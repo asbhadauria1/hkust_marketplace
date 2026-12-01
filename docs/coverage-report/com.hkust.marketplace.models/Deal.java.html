@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Deal.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.models</a> &gt; <span class="el_source">Deal.java</span></div><h1>Deal.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.models;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/** The result of an accepted request (one Deal per accepted DealRequest). */
+public class Deal {
+    private final String id;
+    private final String requestId;
+    private final String listingId;
+    private final String buyerUsername;
+    private final String sellerUsername;
+    private final DealType dealType;
+    private final BigDecimal agreedPrice;
+    private final LocalDateTime startDate;
+    private final LocalDateTime dueDate;
+    private LocalDateTime completedDate;
+<span class="fc" id="L18">    private DealStatus status = DealStatus.IN_PROGRESS;</span>
+    private boolean reminderSent;
+
+    public Deal(String id, String requestId, String listingId, String buyerUsername, String sellerUsername,
+<span class="fc" id="L22">                DealType dealType, BigDecimal agreedPrice, LocalDateTime startDate, LocalDateTime dueDate) {</span>
+<span class="fc" id="L23">        this.id = id;</span>
+<span class="fc" id="L24">        this.requestId = requestId;</span>
+<span class="fc" id="L25">        this.listingId = listingId;</span>
+<span class="fc" id="L26">        this.buyerUsername = buyerUsername;</span>
+<span class="fc" id="L27">        this.sellerUsername = sellerUsername;</span>
+<span class="fc" id="L28">        this.dealType = dealType;</span>
+<span class="fc" id="L29">        this.agreedPrice = agreedPrice;</span>
+<span class="fc" id="L30">        this.startDate = startDate;</span>
+<span class="fc" id="L31">        this.dueDate = dueDate;</span>
+<span class="fc" id="L32">    }</span>
+
+<span class="fc" id="L34">    public String getId() { return id; }</span>
+<span class="fc" id="L35">    public String getRequestId() { return requestId; }</span>
+<span class="fc" id="L36">    public String getListingId() { return listingId; }</span>
+<span class="fc" id="L37">    public String getBuyerUsername() { return buyerUsername; }</span>
+<span class="fc" id="L38">    public String getSellerUsername() { return sellerUsername; }</span>
+<span class="fc" id="L39">    public DealType getDealType() { return dealType; }</span>
+    /** Agreed price (purchases only). */
+<span class="fc" id="L41">    public BigDecimal getAgreedPrice() { return agreedPrice; }</span>
+    /** For a purchase or giveaway: when the request was accepted. For a borrow: start of the period. */
+<span class="fc" id="L43">    public LocalDateTime getStartDate() { return startDate; }</span>
+    /** Borrowing due date (borrows only). */
+<span class="fc" id="L45">    public LocalDateTime getDueDate() { return dueDate; }</span>
+    /** Completion or return date. */
+<span class="fc" id="L47">    public LocalDateTime getCompletedDate() { return completedDate; }</span>
+<span class="fc" id="L48">    public void setCompletedDate(LocalDateTime completedDate) { this.completedDate = completedDate; }</span>
+<span class="fc" id="L49">    public DealStatus getStatus() { return status; }</span>
+<span class="fc" id="L50">    public void setStatus(DealStatus status) { this.status = status; }</span>
+<span class="fc" id="L51">    public boolean isReminderSent() { return reminderSent; }</span>
+<span class="fc" id="L52">    public void setReminderSent(boolean reminderSent) { this.reminderSent = reminderSent; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

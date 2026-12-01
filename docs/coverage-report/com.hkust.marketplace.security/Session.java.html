@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Session.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.security</a> &gt; <span class="el_source">Session.java</span></div><h1>Session.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.security;
+
+import com.hkust.marketplace.models.UserRole;
+
+/**
+ * Proof of a successful login. Every service call takes the caller's Session, so role checks
+ * happen in the service layer (the app's &quot;API&quot;), not just in the UI.
+ *
+ * &lt;p&gt;A session cannot be forged. Its constructor is not public: only {@link AccessGuard#issue},
+ * called by {@code AuthService.login} once the password has been verified, creates one. Each
+ * session carries a random 256-bit token, and the AccessGuard that issued it accepts it only
+ * until it is {@linkplain #end() ended} at logout. So a screen, or any other code, cannot make
+ * itself a session for another account or a more powerful role (say an admin session without the
+ * admin's password): the services refuse every session they did not issue.
+ */
+public final class Session {
+    private final String username;
+    private final UserRole role;
+    /** Random and unguessable; never shown, so it cannot leak into a log or a screen. */
+    private final String token;
+    /** The guard that issued this session, the only one that accepts it. */
+    private final AccessGuard issuer;
+
+<span class="fc" id="L24">    Session(String username, UserRole role, String token, AccessGuard issuer) {</span>
+<span class="fc" id="L25">        this.username = username;</span>
+<span class="fc" id="L26">        this.role = role;</span>
+<span class="fc" id="L27">        this.token = token;</span>
+<span class="fc" id="L28">        this.issuer = issuer;</span>
+<span class="fc" id="L29">    }</span>
+
+    /** The logged-in account's username (lower case). */
+<span class="fc" id="L32">    public String username() { return username; }</span>
+
+    /** The role the account logged in with; it decides which service operations the session may call. */
+<span class="fc" id="L35">    public UserRole role() { return role; }</span>
+
+    /** Used by AccessGuard to look the session up among those it issued. */
+<span class="fc" id="L38">    String token() { return token; }</span>
+
+    /** Logs out: from now on every service call with this session is refused. Ending it again does nothing. */
+<span class="fc" id="L41">    public void end() { issuer.revoke(this); }</span>
+
+    /** The username and role only: the token stays secret. */
+<span class="fc" id="L44">    @Override public String toString() { return &quot;Session[&quot; + username + &quot;, &quot; + role + &quot;]&quot;; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

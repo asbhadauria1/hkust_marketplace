@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Listing.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.models</a> &gt; <span class="el_source">Listing.java</span></div><h1>Listing.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.models;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * A listing posted by a seller (Task 2.3). price is set only for SELL listings and
+ * lendingDuration only for LEND listings. Up to six photos; the first is the thumbnail.
+ */
+public class Listing {
+    private final String id;
+    private final String sellerUsername;
+    private ListingType listingType;
+    private String title;
+    private String description;
+    private Category category;
+    private ItemCondition condition;
+    private BigDecimal price;
+    private Duration lendingDuration;
+    private MeetupLocation meetupLocation;
+<span class="fc" id="L25">    private ListingStatus status = ListingStatus.PENDING_REVIEW;</span>
+    private LocalDateTime submittedAt;
+    private LocalDateTime postedAt;
+    private String rejectionReason;
+    private String removalReason;
+    private int viewCount;
+<span class="fc" id="L31">    private ArrayList&lt;Photo&gt; photos = new ArrayList&lt;&gt;();</span>
+
+<span class="fc" id="L33">    public Listing(String id, String sellerUsername) {</span>
+<span class="fc" id="L34">        this.id = id;</span>
+<span class="fc" id="L35">        this.sellerUsername = sellerUsername;</span>
+<span class="fc" id="L36">    }</span>
+
+<span class="fc" id="L38">    public String getId() { return id; }</span>
+<span class="fc" id="L39">    public String getSellerUsername() { return sellerUsername; }</span>
+<span class="fc" id="L40">    public ListingType getListingType() { return listingType; }</span>
+<span class="fc" id="L41">    public void setListingType(ListingType listingType) { this.listingType = listingType; }</span>
+<span class="fc" id="L42">    public String getTitle() { return title; }</span>
+<span class="fc" id="L43">    public void setTitle(String title) { this.title = title; }</span>
+<span class="fc" id="L44">    public String getDescription() { return description; }</span>
+<span class="fc" id="L45">    public void setDescription(String description) { this.description = description; }</span>
+<span class="fc" id="L46">    public Category getCategory() { return category; }</span>
+<span class="fc" id="L47">    public void setCategory(Category category) { this.category = category; }</span>
+<span class="fc" id="L48">    public ItemCondition getCondition() { return condition; }</span>
+<span class="fc" id="L49">    public void setCondition(ItemCondition condition) { this.condition = condition; }</span>
+<span class="fc" id="L50">    public BigDecimal getPrice() { return price; }</span>
+<span class="fc" id="L51">    public void setPrice(BigDecimal price) { this.price = price; }</span>
+<span class="fc" id="L52">    public Duration getLendingDuration() { return lendingDuration; }</span>
+<span class="fc" id="L53">    public void setLendingDuration(Duration lendingDuration) { this.lendingDuration = lendingDuration; }</span>
+<span class="fc" id="L54">    public MeetupLocation getMeetupLocation() { return meetupLocation; }</span>
+<span class="fc" id="L55">    public void setMeetupLocation(MeetupLocation meetupLocation) { this.meetupLocation = meetupLocation; }</span>
+<span class="fc" id="L56">    public ListingStatus getStatus() { return status; }</span>
+<span class="fc" id="L57">    public void setStatus(ListingStatus status) { this.status = status; }</span>
+<span class="fc" id="L58">    public LocalDateTime getSubmittedAt() { return submittedAt; }</span>
+<span class="fc" id="L59">    public void setSubmittedAt(LocalDateTime submittedAt) { this.submittedAt = submittedAt; }</span>
+    /** When the Admin approved the listing (null while it has never been live). */
+<span class="fc" id="L61">    public LocalDateTime getPostedAt() { return postedAt; }</span>
+<span class="fc" id="L62">    public void setPostedAt(LocalDateTime postedAt) { this.postedAt = postedAt; }</span>
+<span class="fc" id="L63">    public String getRejectionReason() { return rejectionReason; }</span>
+<span class="fc" id="L64">    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }</span>
+<span class="fc" id="L65">    public String getRemovalReason() { return removalReason; }</span>
+<span class="fc" id="L66">    public void setRemovalReason(String removalReason) { this.removalReason = removalReason; }</span>
+<span class="fc" id="L67">    public int getViewCount() { return viewCount; }</span>
+<span class="fc" id="L68">    public void incrementViewCount() { viewCount++; }</span>
+    /** The count as the database holds it; a buyer opening the listing counts with {@link #incrementViewCount()}. */
+<span class="fc" id="L70">    public void setViewCount(int viewCount) { this.viewCount = viewCount; }</span>
+<span class="fc" id="L71">    public List&lt;Photo&gt; getPhotos() { return List.copyOf(photos); }</span>
+<span class="fc" id="L72">    public void setPhotos(List&lt;Photo&gt; photos) { this.photos = new ArrayList&lt;&gt;(photos); }</span>
+
+<span class="fc" id="L74">    public Optional&lt;Photo&gt; getThumbnail() { return photos.stream().findFirst(); }</span>
+
+<span class="nc" id="L76">    @Override public String toString() { return title + &quot; [&quot; + id + &quot;]&quot;; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

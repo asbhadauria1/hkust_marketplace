@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Services.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.services</a> &gt; <span class="el_source">Services.java</span></div><h1>Services.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.services;
+
+import com.hkust.marketplace.models.UserRole;
+import com.hkust.marketplace.security.AccessGuard;
+import com.hkust.marketplace.store.DataStore;
+import com.hkust.marketplace.store.SeedData;
+import com.hkust.marketplace.utils.AppConfig;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDateTime;
+
+/**
+ * Single access point to the service layer (the marketplace's &quot;API&quot;). Screens call
+ * {@code Services.get().listings().create(session, draft)} etc.; they never touch the
+ * DataStore directly. Every public service method checks the caller's session (role-based
+ * access control) and every change runs under the store lock.
+ */
+public final class Services {
+    private static Services instance;
+
+    final DataStore store;
+    final AccessGuard guard;
+    final Clock clock;
+    private final Path photoDir;
+
+    private final AuthService auth;
+    private final UserService users;
+    private final ListingService listings;
+    private final RequestService requests;
+    private final DealService deals;
+    private final ChatService chat;
+    private final NotificationService notifications;
+    private final ReviewService reviews;
+    private final ReportService reports;
+    private final StatsService stats;
+
+<span class="fc" id="L38">    public Services(DataStore store, Path photoDir) {</span>
+<span class="fc" id="L39">        this.store = store;</span>
+<span class="fc" id="L40">        this.clock = store.clock();</span>
+<span class="fc" id="L41">        this.guard = new AccessGuard(store);</span>
+<span class="fc" id="L42">        this.photoDir = photoDir;</span>
+<span class="fc" id="L43">        this.notifications = new NotificationService(this);</span>
+<span class="fc" id="L44">        this.auth = new AuthService(this);</span>
+<span class="fc" id="L45">        this.users = new UserService(this);</span>
+<span class="fc" id="L46">        this.listings = new ListingService(this);</span>
+<span class="fc" id="L47">        this.requests = new RequestService(this);</span>
+<span class="fc" id="L48">        this.deals = new DealService(this);</span>
+<span class="fc" id="L49">        this.chat = new ChatService(this);</span>
+<span class="fc" id="L50">        this.reviews = new ReviewService(this);</span>
+<span class="fc" id="L51">        this.reports = new ReportService(this);</span>
+<span class="fc" id="L52">        this.stats = new StatsService(this);</span>
+<span class="fc" id="L53">    }</span>
+
+    /**
+     * Opens the database in the app's data folder (creating it with the demo data on the first run).
+     * Called once at start-up. Throws IllegalStateException if the database cannot be opened.
+     */
+    public static synchronized Services init() {
+<span class="fc bfc" id="L60" title="All 2 branches covered.">        if (instance == null) {</span>
+<span class="fc" id="L61">            Path dir = AppConfig.dataDir();</span>
+<span class="fc" id="L62">            instance = new Services(DataStore.open(dir.resolve(AppConfig.DATABASE_FILE), Clock.systemDefaultZone()),</span>
+<span class="fc" id="L63">                    dir.resolve(&quot;photos&quot;));</span>
+        }
+<span class="fc" id="L65">        return instance;</span>
+    }
+
+    public static Services get() {
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">        if (instance == null) throw new IllegalStateException(&quot;Services.init() has not been called&quot;);</span>
+<span class="fc" id="L70">        return instance;</span>
+    }
+
+<span class="fc" id="L73">    public AuthService auth() { return auth; }</span>
+<span class="fc" id="L74">    public UserService users() { return users; }</span>
+<span class="fc" id="L75">    public ListingService listings() { return listings; }</span>
+<span class="fc" id="L76">    public RequestService requests() { return requests; }</span>
+<span class="fc" id="L77">    public DealService deals() { return deals; }</span>
+<span class="fc" id="L78">    public ChatService chat() { return chat; }</span>
+<span class="fc" id="L79">    public NotificationService notifications() { return notifications; }</span>
+<span class="fc" id="L80">    public ReviewService reviews() { return reviews; }</span>
+<span class="fc" id="L81">    public ReportService reports() { return reports; }</span>
+<span class="fc" id="L82">    public StatsService stats() { return stats; }</span>
+
+    /** Restores the demo seed data (used by the &quot;Reset demo data&quot; option). */
+<span class="fc" id="L85">    public void resetDemoData() { store.resetToSeed(); }</span>
+
+    /**
+     * Deletes every account but the admin's, and every listing, request, deal, rating, chat,
+     * notification and report, so the app can be tested from scratch (the &quot;Clear all data&quot; option).
+     * The admin account keeps its seeded password. The stored photos are deleted afterwards, since
+     * nothing refers to them any more.
+     */
+    public void clearAllData() {
+<span class="fc" id="L94">        store.resetToEmpty();</span>
+<span class="fc" id="L95">        PhotoStorage.deleteAll(photoDir);</span>
+<span class="fc" id="L96">    }</span>
+
+    /**
+     * True while the demo data's account for this role (buyer {@code alice}, seller {@code charlie},
+     * the admin) is there and active, so a login screen shows the demo credentials only while that
+     * account exists: not after &quot;Clear all data&quot;. It answers for those accounts only, so it cannot be
+     * used to find out whether any other username exists.
+     */
+    public boolean hasDemoAccount(UserRole role) {
+<span class="fc bfc" id="L105" title="All 3 branches covered.">        String username = switch (role) {</span>
+<span class="fc" id="L106">            case BUYER -&gt; SeedData.DEMO_BUYER;</span>
+<span class="fc" id="L107">            case SELLER -&gt; SeedData.DEMO_SELLER;</span>
+<span class="fc" id="L108">            case ADMIN -&gt; SeedData.ADMIN_USERNAME;</span>
+        };
+        try {
+<span class="pc bpc" id="L111" title="2 of 4 branches missed.">            return store.read(() -&gt; store.user(username).filter(u -&gt; u.getRole() == role &amp;&amp; u.isActive()).isPresent());</span>
+<span class="nc" id="L112">        } catch (ServiceException e) {</span>
+<span class="nc" id="L113">            return false; // the data could not be read: the login itself will say so</span>
+        }
+    }
+
+    /**
+     * Takes the changes another window of the app has saved to the same data folder. Returns true
+     * if there were any, so open screens can show them. Every service call does this anyway.
+     */
+<span class="fc" id="L121">    public boolean syncFromDisk() { return store.syncFromDisk(); }</span>
+
+    /** Closes the database when the app exits. */
+<span class="nc" id="L124">    public void close() { store.close(); }</span>
+
+<span class="fc" id="L126">    Path photoDir() { return photoDir; }</span>
+<span class="fc" id="L127">    LocalDateTime now() { return LocalDateTime.now(clock); }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

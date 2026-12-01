@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SeedData.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">HKUST Marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace.store</a> &gt; <span class="el_source">SeedData.java</span></div><h1>SeedData.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace.store;
+
+import com.hkust.marketplace.models.*;
+import com.hkust.marketplace.security.PasswordHasher;
+import com.hkust.marketplace.utils.Format;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Demo data loaded into a new, empty store. Demo accounts (see README.md):
+ * admin@ust.hk / Admin@1234 ; buyers alice, bob ; sellers charlie, diana — all
+ * with Password1!
+ */
+public final class SeedData {
+        // Public so the login screens show the demo credentials from here, never a copy
+        // that goes stale.
+        public static final String ADMIN_USERNAME = &quot;admin@ust.hk&quot;;
+        public static final String ADMIN_PASSWORD = &quot;Admin@1234&quot;;
+        public static final String DEMO_PASSWORD = &quot;Password1!&quot;;
+        public static final String DEMO_BUYER = &quot;alice&quot;;
+        public static final String DEMO_SELLER = &quot;charlie&quot;;
+
+        private SeedData() {
+        }
+
+        /**
+         * An empty marketplace: the admin account alone, so the app can be tested from scratch
+         * (&quot;Clear all data&quot; on the welcome screen). Buyers and sellers then register themselves;
+         * the admin has no registration screen, so the account is always seeded.
+         */
+        static void populateAdminOnly(DataStore s, Clock clock) {
+<span class="fc" id="L41">                Admin admin = admin(LocalDateTime.now(clock));</span>
+<span class="fc" id="L42">                s.users().put(admin.getUsername(), admin);</span>
+<span class="fc" id="L43">        }</span>
+
+        private static Admin admin(LocalDateTime registeredAt) {
+<span class="fc" id="L46">                return new Admin(ADMIN_USERNAME, &quot;HKUST Marketplace Admin&quot;, PasswordHasher.hash(ADMIN_PASSWORD),</span>
+                                registeredAt);
+        }
+
+        static void populate(DataStore s, Clock clock) {
+<span class="fc" id="L51">                LocalDateTime now = LocalDateTime.now(clock);</span>
+<span class="fc" id="L52">                String demoHash = PasswordHasher.hash(DEMO_PASSWORD);</span>
+
+<span class="fc" id="L54">                Admin admin = admin(now.minusDays(60));</span>
+<span class="fc" id="L55">                Buyer alice = new Buyer(DEMO_BUYER, &quot;Alice Chan&quot;, demoHash, now.minusDays(30));</span>
+<span class="fc" id="L56">                alice.setResidenceHall(&quot;Hall III&quot;);</span>
+<span class="fc" id="L57">                Buyer bob = new Buyer(&quot;bob&quot;, &quot;Bob Wong&quot;, demoHash, now.minusDays(28));</span>
+<span class="fc" id="L58">                bob.setResidenceHall(ResidenceHalls.OFF_CAMPUS);</span>
+<span class="fc" id="L59">                Seller charlie = new Seller(DEMO_SELLER, &quot;Charlie Lee&quot;, demoHash, now.minusDays(40));</span>
+<span class="fc" id="L60">                charlie.setBio(&quot;Final-year CSE student selling textbooks and gadgets.&quot;);</span>
+<span class="fc" id="L61">                charlie.setPreferredMeetupLocations(List.of(MeetupLocation.LIBRARY, MeetupLocation.ATRIUM));</span>
+<span class="fc" id="L62">                Seller diana = new Seller(&quot;diana&quot;, &quot;Diana Ng&quot;, demoHash, now.minusDays(35));</span>
+<span class="fc" id="L63">                diana.setBio(&quot;Selling furniture and lending gadgets before graduation.&quot;);</span>
+<span class="fc" id="L64">                diana.setPreferredMeetupLocations(List.of(MeetupLocation.STUDENT_HALLS));</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">                for (User u : List.of(admin, alice, bob, charlie, diana))</span>
+<span class="fc" id="L66">                        s.users().put(u.getUsername(), u);</span>
+
+<span class="fc" id="L68">                Listing calculus = listing(s, charlie, ListingType.SELL, &quot;Calculus Textbook (Stewart, 8th ed.)&quot;,</span>
+                                &quot;Barely used, no highlighting. Perfect for MATH 1013.&quot;, Category.TEXTBOOKS,
+                                ItemCondition.LIKE_NEW,
+                                new BigDecimal(&quot;180.00&quot;), null, MeetupLocation.LIBRARY, ListingStatus.LIVE,
+<span class="fc" id="L72">                                now.minusDays(6), 14,</span>
+                                &quot;calculus.png&quot;);
+<span class="fc" id="L74">                Listing charger = listing(s, charlie, ListingType.SELL, &quot;MacBook Charger 61W&quot;,</span>
+                                &quot;Original Apple USB-C charger, works perfectly.&quot;,
+                                Category.ELECTRONICS, ItemCondition.USED, new BigDecimal(&quot;250.00&quot;), null,
+<span class="fc" id="L77">                                MeetupLocation.ACADEMIC_CONCOURSE, ListingStatus.LIVE, now.minusDays(4), 9,</span>
+                                &quot;charger.png&quot;);
+<span class="fc" id="L79">                Listing chemistry = listing(s, charlie, ListingType.SELL, &quot;General Chemistry Textbook&quot;,</span>
+                                &quot;CHEM 1010 textbook with solutions manual.&quot;, Category.TEXTBOOKS, ItemCondition.USED,
+                                new BigDecimal(&quot;120.00&quot;), null, MeetupLocation.LIBRARY, ListingStatus.SOLD,
+<span class="fc" id="L82">                                now.minusDays(20), 21,</span>
+                                &quot;chemistry.png&quot;);
+<span class="fc" id="L84">                Listing rejected = listing(s, charlie, ListingType.SELL, &quot;Exam Answers Pack&quot;,</span>
+                                &quot;Past exam answers.&quot;, Category.OTHERS, ItemCondition.NEW,
+                                new BigDecimal(&quot;50.00&quot;), null, MeetupLocation.ATRIUM, ListingStatus.REJECTED,
+<span class="fc" id="L87">                                now.minusDays(2), 0,</span>
+                                null);
+<span class="fc" id="L89">                rejected.setPostedAt(null);</span>
+<span class="fc" id="L90">                rejected.setRejectionReason(&quot;Selling exam answers breaks the HKUST academic honesty policy.&quot;);</span>
+
+<span class="fc" id="L92">                listing(s, diana, ListingType.GIVEAWAY, &quot;IKEA Desk Lamp&quot;, &quot;Good condition, LED bulb included.&quot;,</span>
+                                Category.FURNITURE, ItemCondition.USED, null, null, MeetupLocation.STUDENT_HALLS,
+<span class="fc" id="L94">                                ListingStatus.LIVE, now.minusDays(3), 11, &quot;lamp.png&quot;);</span>
+<span class="fc" id="L95">                listing(s, diana, ListingType.LEND, &quot;Graphing Calculator TI-84&quot;, &quot;Can lend for exam season.&quot;,</span>
+<span class="fc" id="L96">                                Category.ELECTRONICS, ItemCondition.LIKE_NEW, null, Duration.ofDays(14),</span>
+                                MeetupLocation.LG7_CANTEEN,
+<span class="fc" id="L98">                                ListingStatus.LIVE, now.minusDays(5), 7, &quot;calculator.png&quot;);</span>
+<span class="fc" id="L99">                Listing fridge = listing(s, diana, ListingType.SELL, &quot;Mini Fridge&quot;, &quot;Works well, needs a clean.&quot;,</span>
+                                Category.FURNITURE, ItemCondition.USED, new BigDecimal(&quot;400.00&quot;), null,
+                                MeetupLocation.STUDENT_HALLS,
+<span class="fc" id="L102">                                ListingStatus.PENDING_REVIEW, now.minusHours(5), 0, &quot;fridge.png&quot;);</span>
+<span class="fc" id="L103">                fridge.setPostedAt(null);</span>
+
+                // A completed past deal with a review, so stats and reviews have data.
+<span class="fc" id="L106">                Offer pastOffer = new Offer(s.nextId(&quot;R&quot;), chemistry.getId(), bob.getUsername(), now.minusDays(18),</span>
+                                null,
+                                new BigDecimal(&quot;100.00&quot;));
+<span class="fc" id="L109">                pastOffer.setStatus(RequestStatus.ACCEPTED);</span>
+<span class="fc" id="L110">                pastOffer.setRespondedAt(now.minusDays(17));</span>
+<span class="fc" id="L111">                s.requests().put(pastOffer.getId(), pastOffer);</span>
+<span class="fc" id="L112">                Deal pastDeal = new Deal(s.nextId(&quot;D&quot;), pastOffer.getId(), chemistry.getId(), bob.getUsername(),</span>
+<span class="fc" id="L113">                                charlie.getUsername(), DealType.PURCHASE, pastOffer.getOfferPrice(), now.minusDays(17),</span>
+                                null);
+<span class="fc" id="L115">                pastDeal.setStatus(DealStatus.COMPLETED);</span>
+<span class="fc" id="L116">                pastDeal.setCompletedDate(now.minusDays(15));</span>
+<span class="fc" id="L117">                s.deals().put(pastDeal.getId(), pastDeal);</span>
+<span class="fc" id="L118">                Review review = new Review(s.nextId(&quot;V&quot;), pastDeal.getId(), chemistry.getId(), bob.getUsername(),</span>
+<span class="fc" id="L119">                                charlie.getUsername(), 5, &quot;Very smooth deal, book in excellent condition!&quot;,</span>
+<span class="fc" id="L120">                                now.minusDays(14));</span>
+<span class="fc" id="L121">                s.reviews().put(review.getId(), review);</span>
+
+                // An open offer and its chat thread.
+<span class="fc" id="L124">                Offer openOffer = new Offer(s.nextId(&quot;R&quot;), calculus.getId(), alice.getUsername(), now.minusHours(3),</span>
+                                &quot;Could you do HK$160?&quot;, new BigDecimal(&quot;160.00&quot;));
+<span class="fc" id="L126">                s.requests().put(openOffer.getId(), openOffer);</span>
+<span class="fc" id="L127">                ChatThread thread = new ChatThread(s.nextId(&quot;T&quot;), calculus.getId(), alice.getUsername(),</span>
+<span class="fc" id="L128">                                charlie.getUsername(), now.minusHours(4));</span>
+<span class="fc" id="L129">                s.threads().put(thread.getId(), thread);</span>
+<span class="fc" id="L130">                message(s, thread, alice, &quot;Hi! Is the calculus book still available?&quot;, now.minusHours(4), null);</span>
+<span class="fc" id="L131">                message(s, thread, charlie, &quot;Yes it is, happy to meet at the Library.&quot;,</span>
+<span class="fc" id="L132">                                now.minusHours(3).minusMinutes(30), null);</span>
+<span class="fc" id="L133">                message(s, thread, alice, &quot;Offer: HK$160.00 — Could you do HK$160?&quot;, now.minusHours(3),</span>
+<span class="fc" id="L134">                                openOffer.getId());</span>
+
+<span class="fc" id="L136">                notify(s, charlie, NotificationCategory.DEAL, &quot;New offer received&quot;,</span>
+<span class="fc" id="L137">                                &quot;Alice Chan offered HK$160.00 for \&quot;&quot; + calculus.getTitle() + &quot;\&quot;.&quot;, now.minusHours(3),</span>
+<span class="fc" id="L138">                                RelatedType.REQUEST, openOffer.getId());</span>
+<span class="fc" id="L139">                notify(s, charlie, NotificationCategory.LISTING, &quot;Listing rejected&quot;,</span>
+<span class="fc" id="L140">                                &quot;\&quot;&quot; + rejected.getTitle() + &quot;\&quot; was rejected. Reason: &quot;</span>
+<span class="fc" id="L141">                                                + rejected.getRejectionReason(),</span>
+<span class="fc" id="L142">                                now.minusDays(1), RelatedType.LISTING, rejected.getId());</span>
+<span class="fc" id="L143">                notify(s, charlie, NotificationCategory.REVIEW, &quot;New rating received&quot;,</span>
+<span class="fc" id="L144">                                &quot;Bob Wong rated you 5★ for \&quot;&quot; + chemistry.getTitle() + &quot;\&quot;.&quot;, now.minusDays(14),</span>
+<span class="fc" id="L145">                                RelatedType.REVIEW, review.getId());</span>
+<span class="fc" id="L146">                notify(s, admin, NotificationCategory.LISTING, &quot;New listing awaiting review&quot;,</span>
+<span class="fc" id="L147">                                &quot;Diana Ng submitted \&quot;&quot; + fridge.getTitle() + &quot;\&quot; for review.&quot;, now.minusHours(5),</span>
+<span class="fc" id="L148">                                RelatedType.LISTING, fridge.getId());</span>
+
+                // A counter-offer waiting for the demo buyer's answer in My Deals (Task 1.6).
+<span class="fc" id="L151">                Offer countered = new Offer(s.nextId(&quot;R&quot;), charger.getId(), alice.getUsername(), now.minusHours(2),</span>
+                                &quot;Would you take HK$200?&quot;, new BigDecimal(&quot;200.00&quot;));
+<span class="fc" id="L153">                countered.setCounterPrice(new BigDecimal(&quot;230.00&quot;));</span>
+<span class="fc" id="L154">                countered.setCounterMessage(&quot;It is the original charger, so HK$230 is my lowest.&quot;);</span>
+<span class="fc" id="L155">                countered.setStatus(RequestStatus.COUNTERED);</span>
+<span class="fc" id="L156">                countered.setRespondedAt(now.minusHours(1));</span>
+<span class="fc" id="L157">                s.requests().put(countered.getId(), countered);</span>
+<span class="fc" id="L158">                notify(s, alice, NotificationCategory.DEAL, &quot;Counter-offer received&quot;, charlie.getFullName()</span>
+<span class="fc" id="L159">                                + &quot; countered your offer with &quot; + Format.money(countered.getCounterPrice()) + &quot; for \&quot;&quot;</span>
+<span class="fc" id="L160">                                + charger.getTitle() + &quot;\&quot;. Accept or decline it in My Deals.&quot;,</span>
+<span class="fc" id="L161">                                now.minusHours(1), RelatedType.REQUEST, countered.getId());</span>
+
+                // A returned borrowing the demo buyer has not rated yet: Deal History and Rate
+                // Seller (Tasks 1.9, 1.10).
+<span class="fc" id="L165">                Listing tent = listing(s, diana, ListingType.LEND, &quot;Two-person Camping Tent&quot;,</span>
+                                &quot;Light tent for hiking trips; packs into a small bag.&quot;, Category.SPORTS_LEISURE,
+                                ItemCondition.USED,
+<span class="fc" id="L168">                                null, Duration.ofDays(7), MeetupLocation.SOUTH_BUS_STATION, ListingStatus.LIVE,</span>
+<span class="fc" id="L169">                                now.minusDays(9), 5,</span>
+                                &quot;tent.png&quot;);
+<span class="fc" id="L171">                BorrowRequest borrow = new BorrowRequest(s.nextId(&quot;R&quot;), tent.getId(), alice.getUsername(),</span>
+<span class="fc" id="L172">                                now.minusDays(7),</span>
+<span class="fc" id="L173">                                &quot;For a weekend hike at Sai Kung.&quot;, now.minusDays(6), now.minusDays(3));</span>
+<span class="fc" id="L174">                borrow.setStatus(RequestStatus.ACCEPTED);</span>
+<span class="fc" id="L175">                borrow.setRespondedAt(now.minusDays(7).plusHours(1));</span>
+<span class="fc" id="L176">                s.requests().put(borrow.getId(), borrow);</span>
+<span class="fc" id="L177">                Deal borrowed = new Deal(s.nextId(&quot;D&quot;), borrow.getId(), tent.getId(), alice.getUsername(),</span>
+<span class="fc" id="L178">                                diana.getUsername(),</span>
+<span class="fc" id="L179">                                DealType.BORROW, null, now.minusDays(6), now.minusDays(3));</span>
+<span class="fc" id="L180">                borrowed.setReminderSent(true);</span>
+<span class="fc" id="L181">                borrowed.setStatus(DealStatus.RETURNED);</span>
+<span class="fc" id="L182">                borrowed.setCompletedDate(now.minusDays(3).minusHours(2));</span>
+<span class="fc" id="L183">                s.deals().put(borrowed.getId(), borrowed);</span>
+
+                // A finished giveaway whose 1★ review the seller flagged, so the Admin's rating
+                // moderation (Task 3.8) has a flagged review to hide or keep.
+<span class="fc" id="L187">                Listing organiser = listing(s, diana, ListingType.GIVEAWAY, &quot;Desk Organiser&quot;,</span>
+                                &quot;Wooden desk organiser with three small drawers.&quot;, Category.FURNITURE,
+                                ItemCondition.USED, null, null,
+<span class="fc" id="L190">                                MeetupLocation.STUDENT_HALLS, ListingStatus.GIVEN, now.minusDays(12), 6,</span>
+                                &quot;organiser.png&quot;);
+<span class="fc" id="L192">                Claim pastClaim = new Claim(s.nextId(&quot;R&quot;), organiser.getId(), alice.getUsername(), now.minusDays(11),</span>
+                                null);
+<span class="fc" id="L194">                pastClaim.setStatus(RequestStatus.ACCEPTED);</span>
+<span class="fc" id="L195">                pastClaim.setRespondedAt(now.minusDays(10));</span>
+<span class="fc" id="L196">                s.requests().put(pastClaim.getId(), pastClaim);</span>
+<span class="fc" id="L197">                Deal giveaway = new Deal(s.nextId(&quot;D&quot;), pastClaim.getId(), organiser.getId(), alice.getUsername(),</span>
+<span class="fc" id="L198">                                diana.getUsername(), DealType.GIVEAWAY, null, now.minusDays(10), null);</span>
+<span class="fc" id="L199">                giveaway.setStatus(DealStatus.COMPLETED);</span>
+<span class="fc" id="L200">                giveaway.setCompletedDate(now.minusDays(9));</span>
+<span class="fc" id="L201">                s.deals().put(giveaway.getId(), giveaway);</span>
+<span class="fc" id="L202">                Review flagged = new Review(s.nextId(&quot;V&quot;), giveaway.getId(), organiser.getId(), alice.getUsername(),</span>
+<span class="fc" id="L203">                                diana.getUsername(), 1,</span>
+                                &quot;Total waste of time, the seller is a liar. Never deal with this seller!&quot;,
+<span class="fc" id="L205">                                now.minusDays(8));</span>
+<span class="fc" id="L206">                flagged.setFlag(true, &quot;Personal attack: the organiser was exactly as described in the listing.&quot;);</span>
+<span class="fc" id="L207">                s.reviews().put(flagged.getId(), flagged);</span>
+<span class="fc" id="L208">                notify(s, diana, NotificationCategory.REVIEW, &quot;New rating received&quot;,</span>
+<span class="fc" id="L209">                                &quot;Alice Chan rated you 1★ for \&quot;&quot; + organiser.getTitle() + &quot;\&quot;.&quot;, now.minusDays(8),</span>
+<span class="fc" id="L210">                                RelatedType.REVIEW, flagged.getId());</span>
+<span class="fc" id="L211">                notify(s, admin, NotificationCategory.REVIEW, &quot;Review flagged&quot;,</span>
+<span class="fc" id="L212">                                &quot;Diana Ng flagged a review by @alice. Reason: &quot; + flagged.getFlagReason(),</span>
+<span class="fc" id="L213">                                now.minusDays(7),</span>
+<span class="fc" id="L214">                                RelatedType.REVIEW, flagged.getId());</span>
+
+                // An open report on a live listing, so the Admin's report handling (Task 3.7)
+                // can be shown
+                // (buyers file reports from the listing detail page, Task 1.4).
+<span class="fc" id="L219">                ListingReport report = new ListingReport(s.nextId(&quot;P&quot;), charger.getId(), bob.getUsername(),</span>
+<span class="fc" id="L220">                                &quot;This looks like a counterfeit charger, not an original Apple one.&quot;, now.minusHours(6));</span>
+<span class="fc" id="L221">                s.reports().put(report.getId(), report);</span>
+<span class="fc" id="L222">                notify(s, admin, NotificationCategory.REPORT, &quot;Listing reported&quot;,</span>
+<span class="fc" id="L223">                                &quot;\&quot;&quot; + charger.getTitle() + &quot;\&quot; was reported by @bob: &quot; + report.getReason(),</span>
+<span class="fc" id="L224">                                now.minusHours(6),</span>
+<span class="fc" id="L225">                                RelatedType.LISTING, charger.getId());</span>
+<span class="fc" id="L226">        }</span>
+
+        private static Listing listing(DataStore s, Seller seller, ListingType type, String title, String description,
+                        Category category, ItemCondition condition, BigDecimal price, Duration lending,
+                        MeetupLocation meetup, ListingStatus status, LocalDateTime submitted, int views,
+                        String seedPhoto) {
+<span class="fc" id="L232">                Listing l = new Listing(s.nextId(&quot;L&quot;), seller.getUsername());</span>
+<span class="fc" id="L233">                l.setListingType(type);</span>
+<span class="fc" id="L234">                l.setTitle(title);</span>
+<span class="fc" id="L235">                l.setDescription(description);</span>
+<span class="fc" id="L236">                l.setCategory(category);</span>
+<span class="fc" id="L237">                l.setCondition(condition);</span>
+<span class="fc" id="L238">                l.setPrice(price);</span>
+<span class="fc" id="L239">                l.setLendingDuration(lending);</span>
+<span class="fc" id="L240">                l.setMeetupLocation(meetup);</span>
+<span class="fc" id="L241">                l.setStatus(status);</span>
+<span class="fc" id="L242">                l.setSubmittedAt(submitted);</span>
+<span class="fc" id="L243">                l.setPostedAt(submitted.plusHours(2));</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">                for (int i = 0; i &lt; views; i++)</span>
+<span class="fc" id="L245">                        l.incrementViewCount();</span>
+<span class="fc" id="L246">                attachSeedPhoto(s, l, seedPhoto);</span>
+<span class="fc" id="L247">                s.listings().put(l.getId(), l);</span>
+<span class="fc" id="L248">                return l;</span>
+        }
+
+        /**
+         * Copies a bundled demo image from /images/seed/ into the photos folder of the
+         * store being seeded (beside its data file), if present. A store kept only in
+         * memory (unit tests) gets no photos, so seeding never writes outside its own
+         * folder, the user's real data folder included.
+         */
+        private static void attachSeedPhoto(DataStore s, Listing l, String resourceName) {
+<span class="fc" id="L258">                Path photos = s.seedPhotoDir();</span>
+<span class="fc bfc" id="L259" title="All 4 branches covered.">                if (resourceName == null || photos == null)</span>
+<span class="fc" id="L260">                        return;</span>
+<span class="fc" id="L261">                try (InputStream in = SeedData.class.getResourceAsStream(&quot;/images/seed/&quot; + resourceName)) {</span>
+<span class="pc bpc" id="L262" title="1 of 2 branches missed.">                        if (in == null)</span>
+<span class="nc" id="L263">                                return;</span>
+<span class="fc" id="L264">                        Path dir = photos.resolve(l.getId());</span>
+<span class="fc" id="L265">                        PrivateFiles.createFolders(dir);</span>
+<span class="fc" id="L266">                        Path target = dir.resolve(resourceName);</span>
+<span class="fc" id="L267">                        Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);</span>
+<span class="fc" id="L268">                        PrivateFiles.restrict(target);</span>
+<span class="fc" id="L269">                        l.setPhotos(List.of(new Photo(target.toAbsolutePath().toString(), 1)));</span>
+<span class="nc bnc" id="L270" title="All 2 branches missed.">                } catch (IOException ignored) {</span>
+                        // Keep listing without a photo if the file cannot be copied
+<span class="fc" id="L272">                }</span>
+<span class="fc" id="L273">        }</span>
+
+        private static void message(DataStore s, ChatThread thread, User sender, String text, LocalDateTime at,
+                        String requestId) {
+<span class="fc" id="L277">                ChatMessage m = new ChatMessage(s.nextId(&quot;M&quot;), thread.getId(), sender.getUsername(), text, at,</span>
+                                requestId);
+<span class="fc" id="L279">                s.messages().put(m.getId(), m);</span>
+<span class="fc" id="L280">        }</span>
+
+        private static void notify(DataStore s, User to, NotificationCategory category, String title, String message,
+                        LocalDateTime at, RelatedType type, String relatedId) {
+<span class="fc" id="L284">                Notification n = new Notification(s.nextId(&quot;N&quot;), to.getUsername(), category, title, message, at, type,</span>
+                                relatedId);
+<span class="fc" id="L286">                s.notifications().put(n.getId(), n);</span>
+<span class="fc" id="L287">        }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>
