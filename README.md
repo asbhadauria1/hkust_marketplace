@@ -4,7 +4,7 @@ A campus marketplace for HKUST written in **Java 21 + JavaFX 21 (Maven)**. Buyer
 
 | Member | Task |
 |---|---|
-| BHADAURIA, Aditya Singh | Task 1 – Buyer Portal |
+| Aditya Singh Bhadauria | Task 1 – Buyer Portal |
 | Chang Tik Hei | Task 2 – Seller Portal (and the shared core) |
 | Abhijeet Chugh | Task 3 – Admin Portal |
 
